@@ -506,7 +506,7 @@ func (b *blockReader) ReadAt(p []byte, off int64) (int, error) {
 // ---- updates ----
 
 // updateRepo is the GitHub "name/project" where new versions are published. Empty turns the check off.
-const updateRepo = ""
+const updateRepo = "mhmdalshehri/Wesh-Yani"
 
 var updateAPI = "https://api.github.com/repos/"
 
