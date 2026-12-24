@@ -27,6 +27,7 @@ const (
 	cmdPause   = 2
 	cmdExit    = 3
 	cmdUpdate  = 4
+	cmdReport  = 5
 	cmdLang    = 100
 	cmdCur     = 200
 	colorMoney = 0x8CD98C // soft green, BGR
@@ -177,7 +178,7 @@ func main() {
 		var checked time.Time
 		for {
 			refreshRates()
-			if time.Since(checked) > 24*time.Hour {
+			if !storeBuild && time.Since(checked) > 24*time.Hour {
 				checked = time.Now()
 				if v, _ := newVersion(context.Background(), updateRepo, version); v != "" {
 					ui(func() { updateTo = v; updateTray() })
@@ -745,6 +746,9 @@ func trayMenu() {
 		f = 8
 	}
 	call("AppendMenuW", menu, f, cmdPause, w(tr("إيقاف مؤقت", "Pause")))
+	if storeBuild { // the Store asks for a way to report what the model writes
+		call("AppendMenuW", menu, 0, cmdReport, w(tr("الإبلاغ عن ترجمة غير لائقة", "Report an inappropriate translation")))
+	}
 	call("AppendMenuW", menu, 0, cmdExit, w(tr("خروج", "Exit")))
 	var p point
 	call("GetCursorPos", ptr(&p))
@@ -756,6 +760,8 @@ func trayMenu() {
 		openUpdate()
 	case c == cmdSet:
 		openMain()
+	case c == cmdReport:
+		openURL("https://github.com/" + updateRepo + "/issues/new")
 	case c == cmdPause:
 		paused = !paused
 	case c == cmdExit:
@@ -787,7 +793,14 @@ func localDir() string {
 	}
 	return filepath.Join(d, "WeshYani") // shared by the test build
 }
-func engineDir() string { return filepath.Join(localDir(), "engine") }
+func engineDir() string {
+	if storeBuild { // beside the app, inside the package
+		if exe, err := os.Executable(); err == nil {
+			return filepath.Join(filepath.Dir(exe), "engine")
+		}
+	}
+	return filepath.Join(localDir(), "engine")
+}
 
 func engineInstalled() bool {
 	_, err := os.Stat(filepath.Join(engineDir(), "ollama.exe"))
@@ -910,12 +923,16 @@ func detectRAM() uint64 {
 	return m.Total
 }
 
-func openUpdate() {
-	call("ShellExecuteW", 0, w("open"), w("https://github.com/"+updateRepo+"/releases/latest"), 0, 0, 1)
-}
+func openUpdate() { openURL("https://github.com/" + updateRepo + "/releases/latest") }
+
+func openURL(u string) { call("ShellExecuteW", 0, w("open"), w(u), 0, 0, 1) }
 
 // checkUpdate is the "check for updates" button.
 func checkUpdate() {
+	if storeBuild {
+		openURL("ms-windows-store://downloadsandupdates")
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

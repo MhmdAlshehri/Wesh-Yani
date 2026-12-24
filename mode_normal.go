@@ -1,4 +1,4 @@
-//go:build !cputest
+//go:build !cputest && !store
 
 package main
 
@@ -8,4 +8,5 @@ const (
 	appName    = "WeshYani" // settings folder, registry and window names; people see name() and title()
 	enginePort = "127.0.0.1:11811"
 	cpuOnly    = false
+	storeBuild = false
 )

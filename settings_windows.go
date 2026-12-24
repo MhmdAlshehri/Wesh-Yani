@@ -181,7 +181,11 @@ func buildSettings(at *rect) {
 		}
 	}
 	check(idAuto, tr("تطلع الترجمة أول ما أظلل النص", "Show the translation as soon as I highlight text"), draft.Auto, 224)
-	check(idStartup, tr("يشتغل مع ويندوز", "Start with Windows"), draft.Startup, 251)
+	if storeBuild { // Windows keeps this switch itself for Store apps
+		add(idStartup, "BUTTON", tr("يشتغل مع ويندوز", "Start with Windows")+"\u2026", 0x00010000, 32, 250, 200, 27)
+	} else {
+		check(idStartup, tr("يشتغل مع ويندوز", "Start with Windows"), draft.Startup, 251)
+	}
 	hk := tr("الاختصار Ctrl+Alt+T يترجم أي نص مظلل", "Ctrl+Alt+T translates any highlighted text")
 	if hotkeyTaken {
 		hk = tr("الاختصار Ctrl+Alt+T محجوز لبرنامج ثاني", "Ctrl+Alt+T is taken by another program")
@@ -393,11 +397,18 @@ func setProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		case id == idAbout && code == 0:
 			ask := tr("\n\nتبي تشوف نصوص التراخيص كاملة؟", "\n\nShow the full licence texts?")
 			if msgBox(h, aboutText()+ask, name()+" "+version, 0x104) == 6 {
+				if storeBuild { // Notepad cannot see the private folder of a packaged app
+					openURL("https://github.com/" + updateRepo + "/blob/main/LICENSES.txt")
+					return 0
+				}
 				p := filepath.Join(dataDir(), "LICENSES.txt")
 				if os.WriteFile(p, licences, 0o644) == nil {
 					call("ShellExecuteW", 0, w("open"), w(p), 0, 0, 1)
 				}
 			}
+			return 0
+		case storeBuild && id == idStartup && code == 0:
+			openURL("ms-settings:startupapps")
 			return 0
 		case id == idUpdate && code == 0:
 			checkUpdate()
@@ -460,7 +471,9 @@ type drawItem struct {
 func readControls() {
 	draft.Currency = currencies[max(0, pick(idCur))].Code
 	draft.Auto = call("SendMessageW", ctl[idAuto], 0xF0, 0, 0) == 1
-	draft.Startup = call("SendMessageW", ctl[idStartup], 0xF0, 0, 0) == 1
+	if !storeBuild {
+		draft.Startup = call("SendMessageW", ctl[idStartup], 0xF0, 0, 0) == 1
+	}
 }
 
 func save() {
@@ -473,7 +486,7 @@ func save() {
 		msgBox(setWnd, err.Error(), name(), 0x10)
 		return
 	}
-	if draft.Startup != cfg.Startup || draft.Startup {
+	if !storeBuild && (draft.Startup != cfg.Startup || draft.Startup) {
 		setStartup(draft.Startup)
 	}
 	cfg = draft

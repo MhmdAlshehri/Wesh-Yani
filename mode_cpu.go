@@ -9,4 +9,5 @@ const (
 	appName    = "WeshYaniCPUTest"
 	enginePort = "127.0.0.1:11812" // not the normal app's engine, which may be using the graphics card
 	cpuOnly    = true
+	storeBuild = false
 )

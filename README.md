@@ -16,3 +16,7 @@ The app looks for new versions in this project's Releases (`updateRepo` in `engi
 Install Go from https://go.dev/dl/, open a Command Prompt in this folder and run:
 
     go build -trimpath -ldflags "-H windowsgui -s -w" -o Wesh-Yani.exe .
+
+## Microsoft Store package
+
+Run **Store package** from the Actions tab with the values on the "Product identity" page in Partner Center. Raise `Version` in `store/AppxManifest.xml` for each release (the last number stays 0).
