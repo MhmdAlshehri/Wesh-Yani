@@ -1,0 +1,108 @@
+# Makes the Microsoft Store package. Run it from the Actions tab.
+# The values it asks for are in Partner Center, on the app's "Product identity" page.
+name: Store package
+on:
+  workflow_dispatch:
+    inputs:
+      identity_name:
+        description: Package/Identity/Name
+        required: true
+      publisher:
+        description: Package/Identity/Publisher (starts with CN=)
+        required: true
+      publisher_display_name:
+        description: Package/Properties/PublisherDisplayName
+        required: true
+        default: mhmdalshehri
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Build the app
+        run: |
+          New-Item -ItemType Directory package | Out-Null
+          go build -tags store -trimpath -ldflags "-H windowsgui -s -w" -o package/Wesh-Yani.exe .
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Add the translation engine (without its NVIDIA CUDA files)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL --retry 5 -o engine.zip https://github.com/ollama/ollama/releases/download/v0.40.25/ollama-windows-amd64.zip
+          if ($LASTEXITCODE) { exit 1 }
+          $want = '200af8fb0c11526e1f35fff6302edd18908e571da77d30a228eeed49a73b0ec1'
+          if ((Get-FileHash engine.zip -Algorithm SHA256).Hash -ne $want) { throw 'The engine download is not the expected file' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $root = Join-Path $PWD 'package/engine'
+          $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $PWD 'engine.zip'))
+          foreach ($e in $zip.Entries) {
+            if ($e.FullName -like '*/cuda_*' -or $e.FullName.EndsWith('/')) { continue }
+            $to = Join-Path $root $e.FullName
+            New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to)
+          }
+          $zip.Dispose()
+
+      - name: Fill in the manifest
+        env:
+          ID_NAME: ${{ inputs.identity_name }}
+          ID_PUBLISHER: ${{ inputs.publisher }}
+          ID_DISPLAY: ${{ inputs.publisher_display_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:ID_PUBLISHER.Trim().StartsWith('CN=')) { throw 'Publisher must start with CN=' }
+          $esc = { param($s) [Security.SecurityElement]::Escape($s.Trim()) }
+          $x = Get-Content store/AppxManifest.xml -Raw
+          $x = $x.Replace('PARTNER_CENTER_DISPLAY_NAME', (& $esc $env:ID_DISPLAY))
+          $x = $x.Replace('PARTNER_CENTER_PUBLISHER', (& $esc $env:ID_PUBLISHER))
+          $x = $x.Replace('PARTNER_CENTER_NAME', (& $esc $env:ID_NAME))
+          [IO.File]::WriteAllText((Join-Path $PWD 'package/AppxManifest.xml'), $x)
+          Copy-Item store/Assets package/Assets -Recurse
+          Copy-Item LICENSES.txt package/
+
+      - name: Make the package
+        run: |
+          $tool = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin/*/x64/makeappx.exe' | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          & $tool.FullName pack /o /d package /p Wesh-Yani-Store.msix
+          if ($LASTEXITCODE) { exit 1 }
+          '{0:N0} MB' -f ((Get-Item Wesh-Yani-Store.msix).Length / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wesh-Yani-Store
+          path: Wesh-Yani-Store.msix
+          compression-level: 0
+          if-no-files-found: error
+
+      # Installs the unpacked files on this Windows machine and looks for the app and its engine.
+      # The package is already saved, so a failure here is a warning to read, not a lost build.
+      - name: Try it on Windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1 | Out-Null
+          Add-AppxPackage -Register package/AppxManifest.xml
+          $p = Get-AppxPackage -Name $env:ID_NAME.Trim()
+          Start-Process "shell:AppsFolder\$($p.PackageFamilyName)!App"
+          $ok = $false
+          foreach ($i in 1..45) {
+            Start-Sleep 2
+            try { $v = Invoke-RestMethod http://127.0.0.1:11811/api/version -TimeoutSec 2; $ok = $true; break } catch {}
+          }
+          if (-not (Get-Process Wesh-Yani -ErrorAction SilentlyContinue)) { throw 'The app is not running' }
+          if (-not $ok) { throw 'The engine did not answer' }
+          "The app runs from its package and its engine answers: $($v.version)"
+        env:
+          ID_NAME: ${{ inputs.identity_name }}
