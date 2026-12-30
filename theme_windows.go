@@ -11,7 +11,7 @@ import (
 //go:embed flags/*.png
 var flagFiles embed.FS
 
-var langFlag = map[string]string{"ar": "sa", "en": "gb", "fr": "fr", "es": "es", "ru": "ru", "ja": "jp", "tr": "tr", "zh": "cn", "hi": "in", "ur": "pk"}
+var langFlag = map[string]string{"ar": "sa", "en": "gb", "fr": "fr", "es": "es", "ru": "ru", "ja": "jp", "tr": "tr", "zh": "cn", "hi": "in", "ur": "pk", "ko": "kr", "de": "de", "pt": "pt", "id": "id", "fa": "ir"}
 
 func curFlag(code string) string { return string([]byte{code[0] | 32, code[1] | 32}) } // SAR -> sa, EUR -> eu
 

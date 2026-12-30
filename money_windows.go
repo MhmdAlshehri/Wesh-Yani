@@ -53,8 +53,8 @@ func moneyLines(as []Amount) (out []moneyRow) {
 			break
 		}
 		line(a.Value, a.Code)
-		if a.Ambiguous { // ¥ alone: show both
-			line(a.Value, "CNY")
+		if a.Ambiguous { // ¥ or dirham alone: show both
+			line(a.Value, map[string]string{"JPY": "CNY", "AED": "MAD"}[a.Code])
 		}
 	}
 	return

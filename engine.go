@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ type Config struct {
 	Back     uint32 `json:"back"`      // Windows colours, 0x00BBGGRR
 	Text     uint32 `json:"text"`
 	Agreed   int    `json:"agreed"` // the termsVersion the user agreed to
+	Seen     string `json:"seen"`   // the newsFor whose page was shown
 }
 
 func defaultConfig() Config {
@@ -73,6 +75,12 @@ func loadConfig() (c Config, first bool) {
 	}
 	if c.FontSize < 8 || c.FontSize > 40 {
 		c.FontSize = 13
+	}
+	if !slices.ContainsFunc(langs, func(l Lang) bool { return l.Code == c.Target }) {
+		c.Target = "ar"
+	}
+	if _, ok := map[string]bool{"small": true, "big": true, "auto": true}[c.Quality]; !ok {
+		c.Quality = "small"
 	}
 	return c, false
 }
@@ -117,6 +125,13 @@ var errNoModel = errors.New("model missing")
 
 func translate(ctx context.Context, model string, src, dst Lang, text string, partial func(string)) (string, error) {
 	name := installedName(model)
+	if name == "" { // the chosen version is not downloaded: use the other one when it can do the job
+		if model == modelSmall {
+			name = installedName(modelBig)
+		} else if !needsBig(src.Code) && !needsBig(dst.Code) {
+			name = installedName(modelSmall)
+		}
+	}
 	if name == "" {
 		return "", errNoModel
 	}
@@ -561,16 +576,4 @@ func deleteModel(model string) {
 	if res, err := local.Do(req); err == nil {
 		res.Body.Close()
 	}
-}
-
-// contactLines lists the owner's accounts for the About window, leaving out any that are not set.
-func contactLines(repo, twitter string) string {
-	out := ""
-	if repo != "" {
-		out += "GitHub: github.com/" + repo + "\n"
-	}
-	if twitter != "" {
-		out += "X: " + twitter + "\n"
-	}
-	return out
 }

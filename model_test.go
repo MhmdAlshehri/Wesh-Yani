@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -74,4 +75,42 @@ func TestRealEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%q %v", out, err)
+}
+
+// A chosen version that is not downloaded yet must not stop the translation.
+func TestOtherVersion(t *testing.T) {
+	have, asked := modelSmall, ""
+	fakeEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/tags" {
+			json.NewEncoder(w).Encode(map[string]any{"models": []map[string]string{{"name": have}}})
+			return
+		}
+		var b struct{ Model string }
+		json.NewDecoder(r.Body).Decode(&b)
+		asked = b.Model
+		w.Write([]byte(`{"response":"ok","done":true}`))
+	})
+	go1 := func(m, src, dst string) error {
+		asked = ""
+		_, err := translate(context.Background(), m, langOf(src), langOf(dst), "x", func(string) {})
+		return err
+	}
+	if err := go1(modelBig, "en", "ar"); err != nil || asked != modelSmall {
+		t.Fatal(err, asked)
+	}
+	if err := go1(modelBig, "hi", "ar"); err != errNoModel {
+		t.Fatal("the small version must not be used for Hindi", err)
+	}
+	have = modelBig
+	if err := go1(modelSmall, "en", "ar"); err != nil || asked != modelBig {
+		t.Fatal(err, asked)
+	}
+}
+
+func TestBrokenSettings(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	os.WriteFile(filepath.Join(dataDir(), "settings.json"), []byte(`{"target":"xx","quality":"huge","font_size":900}`), 0o644)
+	if c, _ := loadConfig(); c.Target != "ar" || c.Quality != "small" || c.FontSize != 13 {
+		t.Fatalf("%+v", c)
+	}
 }

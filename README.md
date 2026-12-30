@@ -11,6 +11,12 @@ The app looks for new versions in this project's Releases (`updateRepo` in `engi
 © 2026 Mohammad Saeed Alshehri
 
 
+## Check build
+
+`go build -tags diag ...` makes a build that writes what happens after each highlight to `Wesh-Yani-log.txt` beside the program, never the text itself.
+
+`go build -tags support ...` makes a build that shows the optional support button in Settings.
+
 ## Build on Windows
 
 Install Go from https://go.dev/dl/, open a Command Prompt in this folder and run:

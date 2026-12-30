@@ -40,7 +40,7 @@ func showWelcome() {
 	call("GetCursorPos", ptr(&cp))
 	setDPI = dpiAt(cp)
 	d := func(v int32) int32 { return v * setDPI / 96 }
-	const W, H = 520, 400
+	const W, H = 700, 400
 	style, ex := uintptr(0x00CA0000), uintptr(0x00010000)
 	r := rect{0, 0, d(W), d(H)}
 	call("AdjustWindowRectEx", ptr(&r), style, 0, ex)
@@ -53,8 +53,8 @@ func showWelcome() {
 	welFonts = []uintptr{font(12, setDPI, false), font(12, setDPI, true)}
 	var focus uintptr
 	for i, l := range langs {
-		x, y := int32(20+(i%2)*245), int32(112+(i/2)*55)
-		b := call("CreateWindowExW", 0, w("BUTTON"), w(l.Native), 0x5001000B, uintptr(d(x)), uintptr(d(y)), uintptr(d(235)), uintptr(d(46)), welWnd, uintptr(idWelcome+i), inst, 0)
+		x, y := int32(20+(i%3)*223), int32(112+(i/3)*55)
+		b := call("CreateWindowExW", 0, w("BUTTON"), w(l.Native), 0x5001000B, uintptr(d(x)), uintptr(d(y)), uintptr(d(214)), uintptr(d(46)), welWnd, uintptr(idWelcome+i), inst, 0)
 		if l.Code == view {
 			focus = b
 		}
@@ -119,8 +119,8 @@ func welProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		fill(di.Dc, di.R, colPage)
 		roundBox(di.Dc, di.R, d(12), back, edge)
-		drawFlag(di.Dc, langFlag[l.Code], d(16), (di.R.B-d(24))/2, d(32), d(24))
-		textIn(di.Dc, l.Native, rect{d(62), 0, di.R.R - d(8), di.R.B}, welFonts[0], colInk, 0)
+		drawFlag(di.Dc, langFlag[l.Code], d(12), (di.R.B-d(24))/2, d(32), d(24))
+		textIn(di.Dc, l.Native, rect{d(54), 0, di.R.R - d(8), di.R.B}, welFonts[0], colInk, 0)
 		return 1
 	case 0x0002:
 		if h == welWnd {

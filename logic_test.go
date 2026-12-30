@@ -53,11 +53,96 @@ func TestDetect(t *testing.T) {
 }
 
 func TestTitle(t *testing.T) {
-	// real Windows language IDs; de-DE falls back to English
-	for id, want := range map[uint16]string{0x0401: "وش يعني؟ ظلل وترجم", 0x0409: "Wesh Yani: Highlight and Translate", 0x040C: "Wesh Yani: Surlignez et traduisez", 0x0C0A: "Wesh Yani: Selecciona y traduce", 0x0419: "Wesh Yani: Выдели и переведи",
-		0x0411: "Wesh Yani: 選択して翻訳", 0x041F: "Wesh Yani: Seç ve çevir", 0x0804: "Wesh Yani: 选中即译", 0x0439: "Wesh Yani: चुनें और अनुवाद करें", 0x0420: "Wesh Yani: منتخب کریں اور ترجمہ کریں", 0x0407: "Wesh Yani: Highlight and Translate"} {
+	// real Windows language IDs; nl-NL falls back to English
+	for id, want := range map[uint16]string{0x0401: "وش يعني؟ ظلل وترجم", 0x0409: "Wesh Yani: Highlight and Translate", 0x040C: "Wesh Yani: Sélectionnez et traduisez", 0x0C0A: "Wesh Yani: Selecciona y traduce", 0x0419: "Wesh Yani: Выдели и переведи",
+		0x0411: "Wesh Yani: 選択して翻訳", 0x041F: "Wesh Yani: Seç ve çevir", 0x0804: "Wesh Yani: 选中即译", 0x0439: "Wesh Yani: चुनें और अनुवाद करें", 0x0420: "Wesh Yani: منتخب کریں اور ترجمہ کریں", 0x0407: "Wesh Yani: Markieren und übersetzen", 0x0412: "Wesh Yani: 선택하고 번역", 0x0413: "Wesh Yani: Highlight and Translate"} {
 		if got := appTitle(id); got != want {
 			t.Errorf("%#x: %s", id, got)
+		}
+	}
+}
+
+func TestOddMoney(t *testing.T) {
+	for in, want := range map[string]string{
+		"12.750 KWD": "KWD 12.75", "1.500 د.ك": "KWD 1.5", "1,500 KWD": "KWD 1500", "OMR 3.500": "OMR 3.5", "1.250.000 KWD": "KWD 1.25e+06", "1.500 €": "EUR 1500",
+		"١٫٢٥٠ ريال": "SAR 1.25", "١٬٢٥٠ ريال": "SAR 1250", "١٬٢٥٠٫٧٥ ريال": "SAR 1250.75",
+		"1万5000円": "JPY 15000", "2万5千円": "JPY 25000", "3億5000万円": "JPY 3.5e+08", "3만원": "KRW 30000", "3만 5천원": "KRW 35000", "1万5,000円と200円": "JPY 15000,JPY 200", "3万元": "CNY 30000",
+		"CHF 1’234.50": "CHF 1234.5", "50 usd": "USD 50", "50 sar": "SAR 50", "SR 500": "SAR 500", "500 SR": "SAR 500", "KD 5": "KWD 5", "100 Dhs": "AED 100",
+		"MX$200": "MXN 200", "￦5,000": "KRW 5000", "1,5 Mio. €": "EUR 1.5e+06", "5 won medals": "", "team won 5": "", "5 mad dogs": "", "5 try": "", "5 srb": "", "5 user": "",
+	} {
+		var g []string
+		for _, a := range findMoney(in) {
+			g = append(g, fmt.Sprintf("%s %v", a.Code, a.Value))
+		}
+		if got := strings.Join(g, ","); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"안녕하세요": "ko", "สวัสดี": "th", "Καλημέρα": "el", "שלום": "he"} {
+		if got := detect(in); got != want || langOf(got).Code != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+	for in, want := range map[string]bool{"example.com/page": false, "report.pdf": false, "e.g.": true, "and/or": true, "U.S.": true, "end.Next": false, "3.5kg": true} {
+		if worthTranslating(in) != want {
+			t.Errorf("worth %q", in)
+		}
+	}
+}
+
+func FuzzText(f *testing.F) {
+	for _, s := range []string{"1万5000円", "3만 5천원", "$1,2.3.4 €", "１万", "İ 5 TL", "1万億万5", "\xff5$", "٫٥ ريال"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		as := findMoney(s)
+		onlyMoney(s, as)
+		n := len([]rune(s))
+		for _, a := range as {
+			if a.start < 0 || a.end > n || a.start > a.end || !(a.Value > 0) {
+				t.Fatalf("%q %+v", s, a)
+			}
+			formatNum(a.Value)
+		}
+		detect(s)
+		worthTranslating(s)
+	})
+}
+
+func TestNewLanguages(t *testing.T) {
+	for in, want := range map[string]string{
+		"안녕하세요": "ko", "Guten Tag, wie geht es Ihnen?": "de", "Danke schön": "de", "Ich komme morgen nicht": "de", "Straße": "de", "Mr. Müller is here for the meeting": "en", "die for you": "en", "It was in the war": "en",
+		"Muito obrigado": "pt", "São Paulo é uma cidade": "pt", "Não sei onde está o livro": "pt", "Bom dia, como está?": "pt", "¿Cómo está usted?": "es", "El libro está en la mesa": "es", "Está en casa": "es",
+		"Selamat pagi": "id", "Saya tidak bisa datang besok": "id", "Terima kasih banyak": "id", "Harga ini sudah termasuk pajak": "id",
+		"سلام، حال شما چطور است؟": "fa", "این کتاب خوب است": "fa", "من نمی‌دانم کجاست، لطفا کمک کنید": "fa", "کیا حال ہے": "ur", "میں پاکستان سے ہوں": "ur", "خوش آمدید": "fa", "هذا كتاب جديد من الشركة": "ar", "وش السالفة يا رجال": "ar", "وين رايحين اليوم": "ar",
+		"Ça va?": "fr", "C'est très bien": "fr", "İyi günler": "tr", "Günaydın": "tr", "Ne zaman geliyorsun?": "tr", "The meeting is at 5": "en", "Invoice total due": "en",
+	} {
+		if got := detect(in); got != want {
+			t.Errorf("%q: got %q want %q", in, got, want)
+		}
+	}
+	for _, l := range langs {
+		if tagline(l.Code) == "" || l.Code != "en" && text(l.Code, "x", "Save") == "Save" {
+			t.Errorf("%s has no interface texts", l.Code)
+		}
+	}
+}
+
+func TestDirhams(t *testing.T) {
+	for in, want := range map[string]string{
+		"200 DH": "AED?", "200 dirhams": "AED?", "200 درهم": "AED?", "200 Moroccan dirham": "MAD", "200 درهم مغربي": "MAD", "200 MAD": "MAD", "200 dirhams marocains": "MAD", "200 درهم إماراتي": "AED", "AED 200": "AED", "200 UAE dirhams": "AED",
+		"500 دينار جزائري": "DZD", "500 DA": "DZD", "20 دينار تونسي": "TND", "20,500 TND": "TND", "25000 دينار عراقي": "IQD", "90000 ليرة لبنانية": "LBP", "90,000 LBP": "LBP", "50 ليرة تركية": "TRY",
+		"Rp 50.000": "IDR", "50.000 rupiah": "IDR", "50 달러": "USD", "20 Euro": "EUR", "100 Pfund": "GBP", "5 real people": "", "5 DAYS": "",
+	} {
+		g := ""
+		for _, a := range findMoney(in) {
+			g += a.Code
+			if a.Ambiguous {
+				g += "?"
+			}
+		}
+		if g != want {
+			t.Errorf("%q: got %q want %q", in, g, want)
 		}
 	}
 }

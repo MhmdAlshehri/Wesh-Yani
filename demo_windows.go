@@ -20,6 +20,11 @@ var demos = []struct{ from, to, text, result string }{
 	{"ar", "zh", "كيف حالك؟", "你好吗？"},
 	{"hi", "ar", "आप कैसे हैं?", "كيف حالك؟"},
 	{"ur", "en", "خوش آمدید", "Welcome"},
+	{"ko", "ar", "만나서 반갑습니다", "سعيد بلقائك"},
+	{"de", "pt", "Gute Reise!", "Boa viagem!"},
+	{"pt", "id", "Muito obrigado", "Terima kasih banyak"},
+	{"id", "fa", "Selamat pagi", "صبح بخیر"},
+	{"fa", "de", "فردا می‌بینمت", "Bis morgen"},
 }
 
 const demoLen = 4 * time.Second

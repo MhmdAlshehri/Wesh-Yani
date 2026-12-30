@@ -28,7 +28,7 @@ func termsText() []string {
 		tr("الترجمة آلية وممكن تغلط.", "Translations are automatic and can be wrong."),
 		tr("أسعار العملات تقريبية، وممكن تختلف عن سعر البنك.", "Exchange rates are approximate and may differ from your bank's."),
 		tr("لا تعتمد على البرنامج في القرارات المهمة، مثل القانونية أو الطبية أو المالية.", "Do not rely on the app for important decisions, such as legal, medical or financial ones."),
-		tr("البرنامج مجاني ومقدَّم كما هو بدون أي ضمان، وما نتحمل أي مسؤولية عن أي خطأ أو ضرر ينتج عن استخدامه.", "The app is free and provided as is, without any warranty. We accept no responsibility for any error or damage that results from using it."),
+		tr("البرنامج مجاني ومقدم كما هو بدون أي ضمان، وما نتحمل أي مسؤولية عن أي خطأ أو ضرر ينتج عن استخدامه.", "The app is free and provided as is, without any warranty. We accept no responsibility for any error or damage that results from using it."),
 	}
 }
 
@@ -104,7 +104,7 @@ func ticked() bool { return call("SendMessageW", termTick, 0xF0, 0, 0) == 1 }
 
 func agree() {
 	c := cfg
-	c.Agreed = termsVersion
+	c.Agreed, c.Seen = termsVersion, newsFor
 	if err := saveConfig(c); err != nil {
 		msgBox(termWnd, err.Error(), name(), 0x10)
 		return

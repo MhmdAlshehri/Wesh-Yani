@@ -17,12 +17,3 @@ func TestUpdate(t *testing.T) {
 		}
 	}
 }
-
-func TestContact(t *testing.T) {
-	if g := contactLines("", ""); g != "" {
-		t.Error(g)
-	}
-	if g := contactLines("a/wesh-yani", "x.com/a"); g != "GitHub: github.com/a/wesh-yani\nX: x.com/a\n" {
-		t.Error(g)
-	}
-}

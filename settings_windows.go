@@ -5,8 +5,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -29,6 +27,8 @@ const (
 	idAbout
 	idRates
 	idUpdate
+	idDelete
+	idSupport
 )
 
 var (
@@ -38,7 +38,7 @@ var (
 	setFonts []uintptr
 	setDPI   int32
 	langIdx  []string
-	engine   struct{ up, has, pulling bool }
+	engine   struct{ up, has, big, pulling bool }
 	pullText string
 	gpuText  string
 	custom   [16]uint32
@@ -101,7 +101,7 @@ func buildSettings(at *rect) {
 	if rtlUI() {
 		ex |= 0x00400000 // mirror the layout
 	}
-	const W, H = 800, 468
+	const W, H = 800, 502
 	r := rect{0, 0, d(W), d(H)}
 	call("AdjustWindowRectEx", ptr(&r), style, 0, ex)
 	mi := monitorInfo{}
@@ -141,7 +141,7 @@ func buildSettings(at *rect) {
 	cards = nil
 	card := func(x, top, right, bottom int32) { cards = append(cards, rect{d(x), d(top), d(right), d(bottom)}) }
 
-	card(16, 66, 484, 208)
+	card(16, 66, 484, 242)
 	var names []string
 	langIdx = nil
 	sel := 0
@@ -172,27 +172,28 @@ func buildSettings(at *rect) {
 	}, map[string]int{"small": 0, "big": 1}[draft.Quality])
 
 	add(0, "STATIC", advice(), 0x4000, 32, 180, 436, 22)
+	add(idDelete, "BUTTON", tr("حذف هذي النسخة من الجهاز", "Delete this version from the PC"), 0x08010000, 200, 206, 268, 27)
 
-	card(16, 216, 484, 312)
+	card(16, 250, 484, 346)
 	check := func(id int, text string, on bool, y int32) {
 		c := add(id, "BUTTON", text, 0x00010003, 32, y, 436, 24)
 		if on {
 			call("SendMessageW", c, 0xF1, 1, 0)
 		}
 	}
-	check(idAuto, tr("تطلع الترجمة أول ما أظلل النص", "Show the translation as soon as I highlight text"), draft.Auto, 224)
+	check(idAuto, tr("تطلع الترجمة أول ما أظلل النص", "Show the translation as soon as I highlight text"), draft.Auto, 258)
 	if storeBuild { // Windows keeps this switch itself for Store apps
-		add(idStartup, "BUTTON", tr("يشتغل مع ويندوز", "Start with Windows")+"\u2026", 0x00010000, 32, 250, 200, 27)
+		add(idStartup, "BUTTON", tr("يشتغل مع ويندوز", "Start with Windows")+"\u2026", 0x00010000, 32, 284, 200, 27)
 	} else {
-		check(idStartup, tr("يشتغل مع ويندوز", "Start with Windows"), draft.Startup, 251)
+		check(idStartup, tr("يشتغل مع ويندوز", "Start with Windows"), draft.Startup, 285)
 	}
 	hk := tr("الاختصار Ctrl+Alt+T يترجم أي نص مظلل", "Ctrl+Alt+T translates any highlighted text")
 	if hotkeyTaken {
 		hk = tr("الاختصار Ctrl+Alt+T محجوز لبرنامج ثاني", "Ctrl+Alt+T is taken by another program")
 	}
-	add(0, "STATIC", hk, 0, 32, 281, 436, 22)
+	add(0, "STATIC", hk, 0, 32, 315, 436, 22)
 
-	card(16, 320, 484, 412)
+	card(16, 354, 484, 446)
 	names, sel = nil, 2
 	for i, s := range fontSizes {
 		if s == draft.FontSize {
@@ -200,23 +201,31 @@ func buildSettings(at *rect) {
 		}
 		names = append(names, fmt.Sprint(s))
 	}
-	label(tr("حجم الخط", "Font size"), 330)
-	combo(idFont, 330, names, sel)
-	add(idBack, "BUTTON", tr("لون الخلفية…", "Background…"), 0x00010000, 32, 370, 140, 28)
-	add(idText, "BUTTON", tr("لون الترجمة…", "Text colour…"), 0x00010000, 180, 370, 140, 28)
-	add(idReset, "BUTTON", tr("الشكل الأصلي", "Original look"), 0x00010000, 328, 370, 140, 28)
+	label(tr("حجم الخط", "Font size"), 364)
+	combo(idFont, 364, names, sel)
+	add(idBack, "BUTTON", tr("لون الخلفية…", "Background…"), 0x00010000, 32, 404, 140, 28)
+	add(idText, "BUTTON", tr("لون الترجمة…", "Text colour…"), 0x00010000, 180, 404, 140, 28)
+	add(idReset, "BUTTON", tr("الشكل الأصلي", "Original look"), 0x00010000, 328, 404, 140, 28)
 
-	card(496, 66, 784, 288)
-	add(idPreview, "STATIC", "", 0x0D, 506, 76, 268, 202) // owner drawn
+	card(496, 66, 784, 322)
+	add(idPreview, "STATIC", "", 0x0D, 506, 76, 268, 236) // owner drawn
 
-	card(496, 296, 784, 412)
-	add(idStatus, "STATIC", "", 0, 508, 304, 264, 62)
-	add(idEngine, "BUTTON", "", 0x0001000B, 508, 370, 264, 32)
+	card(496, 330, 784, 446)
+	add(idStatus, "STATIC", "", 0, 508, 338, 264, 62)
+	add(idEngine, "BUTTON", "", 0x0001000B, 508, 404, 264, 32)
 
-	add(idAbout, "BUTTON", tr("حول البرنامج", "About"), 0x00010000, 16, 424, 110, 30)
-	add(idRates, "BUTTON", "Rates By Exchange Rate API", 0x00010000, 276, 424, 210, 30)
-	add(idUpdate, "BUTTON", tr("فحص التحديثات", "Check for updates"), 0x00010000, 134, 424, 134, 30)
-	add(idSave, "BUTTON", tr("حفظ", "Save"), 0x0001000B, 584, 422, 200, 34)
+	add(idAbout, "BUTTON", tr("حول البرنامج والتواصل", "About and contact"), 0x00010000, 16, 458, 160, 30)
+	add(idRates, "BUTTON", "Rates By Exchange Rate API", 0x00010000, 318, 458, 176, 30)
+	add(idUpdate, "BUTTON", tr("فحص التحديثات", "Check for updates"), 0x00010000, 182, 458, 130, 30)
+	if supportOn() { // a small one, after Save
+		add(idSave, "BUTTON", tr("حفظ", "Save"), 0x0001000B, 500, 456, 186, 34)
+		add(idSupport, "BUTTON", supportShort(), 0x00010000, 694, 461, 90, 24)
+		small := font(7, setDPI, false)
+		setFonts = append(setFonts, small)
+		call("SendMessageW", ctl[idSupport], 0x30, small, 1)
+	} else {
+		add(idSave, "BUTTON", tr("حفظ", "Save"), 0x0001000B, 584, 456, 200, 34)
+	}
 
 	call("SetTimer", setWnd, 3, 33, 0)
 	refreshEngine()
@@ -232,6 +241,7 @@ func checkEngine() {
 	m := draftModel()
 	go func() {
 		up, has := engineState(m)
+		big := installedName(modelBig) != ""
 		if !up && engineInstalled() {
 			startEngine()
 		}
@@ -243,7 +253,7 @@ func checkEngine() {
 			if m != draftModel() {
 				return
 			}
-			engine.up, engine.has = up, has
+			engine.up, engine.has, engine.big = up, has, big
 			if g >= 0 {
 				gpuText = fmt.Sprintf(tr("\r\nشغال على كرت الشاشة بنسبة %d%%", "\r\nRunning %d%% on the graphics card"), g)
 			}
@@ -267,14 +277,7 @@ func refreshEngine() {
 	}
 	status, button := "", ""
 	engAct = nil
-	size := "2.5"
-	if draftModel() == modelBig {
-		size = "7.3"
-	}
-	switch uiLang() {
-	case "fr", "es", "ru", "tr":
-		size = strings.Replace(size, ".", ",", 1)
-	}
+	size := sizeText(draftModel())
 	switch {
 	case engine.pulling:
 		status, button = pullText, tr("جاري التحميل…", "Downloading…")
@@ -284,7 +287,7 @@ func refreshEngine() {
 		engAct = startPull
 	case !engine.up:
 		status, button = tr("المحرك يشتغل الحين، ثواني…", "The engine is starting, a few seconds…"), tr("لحظة…", "One moment…")
-	case draft.Quality != "big" && strongPC(vram):
+	case draft.Quality != "big" && strongPC(vram) && !engine.big:
 		status = tr("جاهز. وفيه نسخة أفضل لجهازك: ترجمة أدق، ومجانية بالكامل.", "Ready. There is a better version for your PC: more accurate, and totally free.")
 		button = tr("ترقية مجانية (7.3 جيجا)", "Free upgrade (7.3 GB)")
 		engAct = func() { startPullOf(modelBig) }
@@ -298,6 +301,51 @@ func refreshEngine() {
 		en = 1
 	}
 	call("EnableWindow", ctl[idEngine], en)
+	del := uintptr(0)
+	if engine.up && engine.has && !engine.pulling {
+		del = 1
+	}
+	call("EnableWindow", ctl[idDelete], del)
+}
+
+// removeVersion deletes the version chosen in the list from the disk, after a warning.
+func removeVersion() {
+	m := draftModel()
+	ask := fmt.Sprintf(tr("إذا بغيتها بعدين بتحتاج تحمّلها مرة ثانية (%s جيجا).\nمتأكد تبي تحذفها؟", "You would have to download it again (%s GB) to use it.\nAre you sure you want to delete it?"), sizeText(m))
+	if msgBox(setWnd, ask, name(), 0x134) != 6 { // yes or no, and no is the default
+		return
+	}
+	engine.has = false
+	refreshEngine()
+	go func() {
+		deleteModel(m)
+		other := map[string]string{modelSmall: "big", modelBig: "small"}[m]
+		left := installedName(pickModel(other)) != ""
+		ui(func() {
+			if left && pickModel(cfg.Quality) == m && !(other == "small" && needsBig(cfg.Target)) { // carry on with the one that is left
+				cfg.Quality = other
+				saveConfig(cfg)
+				if setWnd != 0 && !(other == "small" && needsBig(draft.Target)) {
+					draft.Quality = other
+					call("SendMessageW", ctl[idQuality], 0x014E, uintptr(map[string]int{"small": 0, "big": 1}[other]), 0)
+				}
+			}
+			checkEngine()
+		})
+	}()
+}
+
+// sizeText is a version's download size in GB, written the way the window's language does.
+func sizeText(m string) string {
+	size := "2.5"
+	if m == modelBig {
+		size = "7.3"
+	}
+	switch uiLang() {
+	case "fr", "es", "ru", "tr", "de", "pt", "id":
+		size = strings.Replace(size, ".", ",", 1)
+	}
+	return size
 }
 
 func startPull() { startPullOf(draftModel()) }
@@ -333,14 +381,11 @@ func startPullOf(m string) {
 		}
 		ui(func() {
 			engine.pulling = false
-			if err == nil && m == modelBig && cfg.Quality != "big" { // upgraded: switch over, then free the space
+			if err == nil && m == modelBig && cfg.Quality != "big" { // upgraded: switch over; the standard version stays until the user deletes it
 				cfg.Quality, draft.Quality = "big", "big"
 				saveConfig(cfg)
 				if setWnd != 0 {
 					call("SendMessageW", ctl[idQuality], 0x014E, 1, 0)
-				}
-				if !cpuOnly {
-					go deleteModel(modelSmall)
 				}
 			}
 			if err != nil && setWnd != 0 {
@@ -394,21 +439,17 @@ func setProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		case (id == idSave || id == 1) && code == 0:
 			save()
 			return 0
+		case id == idSupport && code == 0:
+			showSupport(h)
+			return 0
 		case id == idAbout && code == 0:
-			ask := tr("\n\nتبي تشوف نصوص التراخيص كاملة؟", "\n\nShow the full licence texts?")
-			if msgBox(h, aboutText()+ask, name()+" "+version, 0x104) == 6 {
-				if storeBuild { // Notepad cannot see the private folder of a packaged app
-					openURL("https://github.com/" + updateRepo + "/blob/main/LICENSES.txt")
-					return 0
-				}
-				p := filepath.Join(dataDir(), "LICENSES.txt")
-				if os.WriteFile(p, licences, 0o644) == nil {
-					call("ShellExecuteW", 0, w("open"), w(p), 0, 0, 1)
-				}
-			}
+			showAbout(h)
 			return 0
 		case storeBuild && id == idStartup && code == 0:
 			openURL("ms-settings:startupapps")
+			return 0
+		case id == idDelete && code == 0:
+			removeVersion()
 			return 0
 		case id == idUpdate && code == 0:
 			checkUpdate()
@@ -498,18 +539,10 @@ func save() {
 var licences []byte
 
 const (
-	version = "1.0"
+	version = "1.1"
 	owner   = "Mohammad Saeed Alshehri"
-	twitter = "" // shown in About once filled in, e.g. "x.com/name"
+	twitter = "x.com/I_SNRR" // shown in About
 )
-
-func aboutText() string {
-	return title() + "\n" + version + "\n\u00a9 2026 " + owner + "\n" + contactLines(updateRepo, twitter) + "\n" +
-		tr("كل الترجمة تصير على جهازك، والنص ما يطلع منه.", "All translation happens on this PC. Your text never leaves it.") + "\n\n" +
-		strings.Join(termsText(), "\n") + "\n\n" +
-		"Translation model: TranslateGemma by Google.\nGemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms\n\n" +
-		"Engine: Ollama and llama.cpp (MIT licence).\nBuilt with Go (BSD licence). Flags: flag-icons (MIT licence). Riyal sign: Saudi Riyal Font by Emran Alhaddad (OFL).\nExchange rates: exchangerate-api.com"
-}
 
 // advice says which model suits this PC and why.
 func advice() string {

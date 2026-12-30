@@ -29,7 +29,11 @@ func TestTexts(t *testing.T) {
 				t.Errorf("%s: no translations for %q", f, en)
 				continue
 			}
-			for i, s := range all {
+			more, ok := i18nMore[en]
+			if !ok {
+				t.Errorf("%s: %q is missing in the newer languages", f, en)
+			}
+			for i, s := range append(all[:], more[:]...) {
 				if s == "" || strings.Join(verb.FindAllString(s, -1), " ") != strings.Join(verb.FindAllString(en, -1), " ") {
 					t.Errorf("%q #%d: %q", en, i, s)
 				}

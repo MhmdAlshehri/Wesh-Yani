@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,14 +58,6 @@ var (
 	jobID            int
 	cache            = map[string]string{}
 )
-
-var currencies = []struct{ Code, Ar, En string }{
-	{"SAR", "ريال سعودي", "Saudi riyal"}, {"USD", "دولار أمريكي", "US dollar"}, {"EUR", "يورو", "Euro"}, {"GBP", "جنيه إسترليني", "British pound"},
-	{"AED", "درهم إماراتي", "UAE dirham"}, {"KWD", "دينار كويتي", "Kuwaiti dinar"}, {"QAR", "ريال قطري", "Qatari riyal"}, {"BHD", "دينار بحريني", "Bahraini dinar"},
-	{"OMR", "ريال عماني", "Omani rial"}, {"EGP", "جنيه مصري", "Egyptian pound"}, {"JOD", "دينار أردني", "Jordanian dinar"}, {"TRY", "ليرة تركية", "Turkish lira"},
-	{"RUB", "روبل روسي", "Russian ruble"}, {"JPY", "ين ياباني", "Japanese yen"}, {"CNY", "يوان صيني", "Chinese yuan"}, {"KRW", "وون كوري", "Korean won"},
-	{"INR", "روبية هندية", "Indian rupee"}, {"PKR", "روبية باكستانية", "Pakistani rupee"},
-}
 
 func curName(code string) string {
 	for _, c := range currencies {
@@ -142,6 +135,8 @@ func main() {
 	fmtNoHistory = uint32(call("RegisterClipboardFormatW", w("ExcludeClipboardContentFromMonitorProcessing")))
 	taskbarCreated = uint32(call("RegisterWindowMessageW", w("TaskbarCreated")))
 	ibeam = call("LoadCursorW", 0, 32513)
+	sizeNS = call("LoadCursorW", 0, 32645)
+	hand = call("LoadCursorW", 0, 32649)
 	trayIcon = call("LoadIconW", inst, 1)
 	if trayIcon == 0 {
 		trayIcon = call("LoadIconW", 0, 32512)
@@ -159,11 +154,21 @@ func main() {
 		cfg.Quality = map[bool]string{true: "big", false: "small"}[strongPC(vram)]
 	}
 
+	if !slices.ContainsFunc(currencies, func(c struct{ Code, Ar, En string }) bool { return c.Code == cfg.Currency }) {
+		cfg.Currency = "SAR"
+	}
+	if cfg.Startup && !storeBuild && !diag { // the file may have been moved since
+		setStartup(true)
+	}
+
 	register(appName+"Main", mainProc, 0)
 	register("WeshYaniPopup", popProc, 0x20000) // drop shadow
 	register("WeshYaniSettings", setProc, 0)
 	register("WeshYaniWelcome", welProc, 0)
 	register("WeshYaniTerms", termProc, 0)
+	register("WeshYaniAbout", aboutProc, 0)
+	register("WeshYaniSupport", supportProc, 0)
+	register("WeshYaniNews", newsProc, 0)
 	mainWnd = call("CreateWindowExW", 0, w(appName+"Main"), w(appName), 0, 0, 0, 0, 0, 0, 0, inst, 0)
 	popWnd = call("CreateWindowExW", 0x08000088, w("WeshYaniPopup"), 0, 0x80000000, 0, 0, 10, 10, 0, 0, inst, 0)
 	round := uint32(2)
@@ -194,6 +199,8 @@ func main() {
 	if first || cfg.Agreed < termsVersion {
 		needWelcome, langChosen = true, !first
 		openMain()
+	} else if newsDue(cfg, first) {
+		openNews()
 	}
 	go func() {
 		m := pickModel(cfg.Quality)
@@ -201,7 +208,11 @@ func main() {
 		_, ok := engineState(m)
 		ui(func() {
 			if !ok && !needWelcome {
-				showSettings()
+				if newsWnd != 0 { // one window at a time
+					settingsAfterNews = true
+				} else {
+					showSettings()
+				}
 			}
 		})
 	}()
@@ -215,6 +226,15 @@ func main() {
 			continue
 		}
 		if termWnd != 0 && call("IsDialogMessageW", termWnd, ptr(&m)) != 0 {
+			continue
+		}
+		if newsWnd != 0 && call("IsDialogMessageW", newsWnd, ptr(&m)) != 0 {
+			continue
+		}
+		if supWnd != 0 && call("IsDialogMessageW", supWnd, ptr(&m)) != 0 {
+			continue
+		}
+		if aboutWnd != 0 && call("IsDialogMessageW", aboutWnd, ptr(&m)) != 0 {
 			continue
 		}
 		if setWnd != 0 && call("IsDialogMessageW", setWnd, ptr(&m)) != 0 {
@@ -286,6 +306,8 @@ var mouse struct {
 	lastUpPt point
 	fireAt   time.Time
 	area     rect
+	window   rect // of the program in use, when the button went down
+	onPopup  bool
 }
 
 func cursorIsText() bool {
@@ -294,6 +316,8 @@ func cursorIsText() bool {
 	call("GetCursorInfo", ptr(&ci))
 	return isIBeam(ci.Cursor)
 }
+
+var sizeNS, hand uintptr // the up-down arrow, also tall and thin, and the pointing hand
 
 var beamCache = map[uintptr]bool{}
 
@@ -307,7 +331,7 @@ func isIBeam(c uintptr) bool {
 	}
 	hx, hy, bits := cursorShape(c)
 	bx, by, want := cursorShape(ibeam)
-	same := len(bits) > 0 && hx == bx && hy == by && bytes.Equal(bits, want)
+	same := len(bits) > 0 && hx == bx && hy == by && bytes.Equal(bits, want) || c != sizeNS && beamShape(c)
 	if len(beamCache) > 200 { // handles get reused
 		beamCache = map[uintptr]bool{}
 	}
@@ -365,19 +389,31 @@ func mouseStep(down bool) {
 	now := time.Now()
 	switch {
 	case down && !mouse.down:
-		mouse.down, mouse.from, mouse.text = true, p, cursorIsText()
+		if mouse.onPopup = popVisible && inPopup(p); mouse.onPopup { // the popup handles its own clicks
+			mouse.down, mouse.text, mouse.lastUp = true, false, time.Time{}
+			return
+		}
+		mouse.down, mouse.from, mouse.text, mouse.window = true, p, cursorIsText(), frontRect()
 		mouse.fireAt = time.Time{}
 		if popVisible {
 			hidePopup()
 		}
-	case down:
+	case down && !mouse.onPopup:
 		mouse.text = mouse.text || cursorIsText()
-	case mouse.down:
+	case mouse.down && !down:
 		mouse.down = false
+		if mouse.onPopup {
+			return
+		}
 		dbl := time.Duration(call("GetDoubleClickTime")) * time.Millisecond
 		twice := now.Sub(mouse.lastUp) < dbl && dist(p, mouse.lastUpPt) < 6
+		if diag && (twice || dist(p, mouse.from) > 6 || now.Sub(mouse.lastUp) < time.Second) {
+			note("release in %s: text pointer %v, second click %v (gap %v, limit %v, moved %d), dragged %d, %s",
+				frontApp(), mouse.text, twice, now.Sub(mouse.lastUp).Round(time.Millisecond), dbl, dist(p, mouse.lastUpPt), dist(p, mouse.from), pointerInfo())
+		}
 		mouse.lastUp, mouse.lastUpPt = now, p
-		if mouse.text && (dist(p, mouse.from) > 6 || twice) {
+		moved := dist(p, mouse.from) > 6 || twice
+		if moved && (mouse.text || mayBeText(frontApp(), mouse.window, frontRect(), mouse.from, p, dpiAt(p))) {
 			mouse.area = rect{min(p.X, mouse.from.X), min(p.Y, mouse.from.Y), max(p.X, mouse.from.X), max(p.Y, mouse.from.Y)}
 			mouse.fireAt = now.Add(120 * time.Millisecond)
 			if twice { // leave room for a third click, which highlights the paragraph
@@ -417,6 +453,7 @@ var capturing bool
 
 func capture(area rect, asked bool) {
 	if capturing || unsafeWindow() {
+		note("skipped: busy %v", capturing)
 		return
 	}
 	capturing = true
@@ -424,6 +461,7 @@ func capture(area rect, asked bool) {
 		text := grabSelection()
 		ui(func() {
 			capturing = false
+			note("copied %d characters, by shortcut %v, language %q", len([]rune(text)), asked, detect(text))
 			handleText(strings.TrimSpace(text), area, asked)
 		})
 	}()
@@ -435,14 +473,19 @@ func handleText(text string, area rect, asked bool) {
 	if text == "" {
 		return
 	}
+	jobID++ // an older translation still running must not write over this one
+	if jobCancel != nil {
+		jobCancel()
+		jobCancel = nil
+	}
 	popAnchor = area
 	as := findMoney(text)
 	popMoney = moneyLines(as)
-	popMain, popNote = "", ""
+	popMain, popNote, popCopied = "", "", false
 	popRTL = isRTL(cfg.Target)
 
-	src := detect(text)
-	need := worthTranslating(text) && src != cfg.Target && !(len(as) > 0 && onlyMoney(text, as))
+	src := sourceFor(text, cfg.Target)
+	need := worthTranslating(text) && src != "" && src != cfg.Target && !(len(as) > 0 && onlyMoney(text, as))
 	if !need {
 		if len(popMoney) == 0 {
 			if !asked {
@@ -472,12 +515,8 @@ func handleText(text string, area rect, asked bool) {
 	popMain = "…"
 	showPopup()
 
-	if jobCancel != nil {
-		jobCancel()
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	jobCancel = cancel
-	jobID++
 	id := jobID
 	dst := langOf(cfg.Target)
 	go func() {
@@ -515,6 +554,9 @@ func handleText(text string, area rect, asked bool) {
 				return
 			}
 			switch {
+			case err == nil && len(as) == 0 && strings.EqualFold(strings.TrimSpace(out), strings.TrimSpace(text)) && !asked: // it was in the user's language already
+				hidePopup()
+				return
 			case err == nil:
 				popMain = out
 				if report != "" {
@@ -621,6 +663,8 @@ func mix(a, b uint32) uint32 {
 	return o
 }
 
+var popFont int32
+
 func showPopup() {
 	p := point{popAnchor.L, popAnchor.T}
 	dpi := dpiAt(p)
@@ -633,9 +677,26 @@ func showPopup() {
 		width = 680 * dpi / 96
 	}
 	width = min(width, wa.R-wa.L-40)
-	st := popStyle{int32(cfg.FontSize), cfg.Back, cfg.Text}
+	popFont = int32(cfg.FontSize)
 	dc := call("GetDC", popWnd)
-	cw, ch := drawCard(dc, st, dpi, width, popMain, popMoney, popNote, popRTL, false)
+	var cw, ch int32
+	for ; ; popFont-- { // a long text in a large font is shrunk until it fits the screen
+		cw, ch = drawCard(dc, popStyle{popFont, cfg.Back, cfg.Text}, dpi, width, popMain, popMoney, popNote, popRTL, false)
+		if ch <= wa.B-wa.T-20-40*dpi/96 || popFont <= 9 {
+			break
+		}
+	}
+	popBtn = rect{}
+	if copyText() != "" {
+		bw, bh := buttonSize(dc, dpi)
+		pad := 12 * dpi / 96
+		cw = max(cw, bw+2*pad)
+		ch += bh
+		popBtn = rect{cw - pad - bw, ch - bh - pad*2/3, cw - pad, ch - pad*2/3}
+		if popRTL { // at the end of the reading direction
+			popBtn.L, popBtn.R = pad, pad+bw
+		}
+	}
 	call("ReleaseDC", popWnd, dc)
 	ch = min(ch, wa.B-wa.T-20)
 
@@ -649,10 +710,14 @@ func showPopup() {
 	y = max(wa.T+4, min(y, wa.B-ch-4))
 	call("SetWindowPos", popWnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(cw), uintptr(ch), 0x0050) // no activate, show
 	call("InvalidateRect", popWnd, 0, 0)
+	if !popVisible {
+		note("popup shown")
+	}
 	popVisible = true
 }
 
 func hidePopup() {
+	note("popup hidden")
 	popVisible = false
 	jobID++
 	if jobCancel != nil {
@@ -681,7 +746,10 @@ func popProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			stripe.L, stripe.R = r.R-stripe.R, r.R
 		}
 		fill(mem, stripe, colAccent)
-		drawCard(mem, popStyle{int32(cfg.FontSize), cfg.Back, cfg.Text}, dpi, r.R-2*(12*dpi/96), popMain, popMoney, popNote, popRTL, true)
+		drawCard(mem, popStyle{popFont, cfg.Back, cfg.Text}, dpi, r.R-2*(12*dpi/96), popMain, popMoney, popNote, popRTL, true)
+		if popBtn.R > 0 {
+			drawCopyButton(mem, dpi)
+		}
 		call("BitBlt", dc, 0, 0, uintptr(r.R), uintptr(r.B), mem, 0, 0, 0x00CC0020)
 		call("SelectObject", mem, old)
 		call("DeleteObject", bmp)
@@ -692,6 +760,21 @@ func popProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		return 1
 	case 0x0021: // WM_MOUSEACTIVATE
 		return 3
+	case 0x0202: // WM_LBUTTONUP
+		if overButton(point{int32(int16(lp)), int32(int16(lp >> 16))}) {
+			copyResult()
+		} else {
+			hidePopup()
+		}
+		return 0
+	case 0x0020: // WM_SETCURSOR
+		var p point
+		call("GetCursorPos", ptr(&p))
+		call("ScreenToClient", h, ptr(&p))
+		if overButton(p) {
+			call("SetCursor", hand)
+			return 1
+		}
 	}
 	return call("DefWindowProcW", h, uintptr(m), wp, lp)
 }
@@ -927,10 +1010,13 @@ func openUpdate() { openURL("https://github.com/" + updateRepo + "/releases/late
 
 func openURL(u string) { call("ShellExecuteW", 0, w("open"), w(u), 0, 0, 1) }
 
+// storePage opens Wesh Yani's own page in the Microsoft Store app.
+const storePage = "ms-windows-store://pdp/?ProductId=9N11T10T5PDJ"
+
 // checkUpdate is the "check for updates" button.
 func checkUpdate() {
 	if storeBuild {
-		openURL("ms-windows-store://downloadsandupdates")
+		openURL(storePage) // it shows "Update" when there is one
 		return
 	}
 	go func() {

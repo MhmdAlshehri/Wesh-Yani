@@ -6,7 +6,7 @@
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap desktop rescap">
-  <Identity Name="PARTNER_CENTER_NAME" Publisher="PARTNER_CENTER_PUBLISHER" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="PARTNER_CENTER_NAME" Publisher="PARTNER_CENTER_PUBLISHER" Version="1.1.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Wesh Yani</DisplayName>
     <PublisherDisplayName>PARTNER_CENTER_DISPLAY_NAME</PublisherDisplayName>
