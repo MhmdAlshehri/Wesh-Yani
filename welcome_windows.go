@@ -50,6 +50,7 @@ func showWelcome() {
 	ww, hh := r.R-r.L, r.B-r.T
 	welWnd = call("CreateWindowExW", ex, w("WeshYaniWelcome"), w(name()), style,
 		uintptr((mi.Work.L+mi.Work.R-ww)/2), uintptr(max(mi.Work.T, (mi.Work.T+mi.Work.B-hh)/2)), uintptr(ww), uintptr(hh), 0, 0, inst, 0)
+	frameLook(welWnd)
 	welFonts = []uintptr{font(12, setDPI, false), font(12, setDPI, true)}
 	var focus uintptr
 	for i, l := range langs {
@@ -68,9 +69,6 @@ func chooseLanguage(code string) {
 	langChosen = true
 	cfg.Target = code
 	cfg.Quality = baseQuality
-	if needsBig(code) {
-		cfg.Quality = "big"
-	}
 	// start from the currency of the Windows region, when it is one the app offers
 	var b [8]uint16
 	if call("GetLocaleInfoEx", 0, 0x15, ptr(&b[0]), 8) > 0 {
@@ -94,6 +92,8 @@ func welProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		id := int(wp & 0xffff)
 		if i := id - idWelcome; i >= 0 && i < len(langs) && wp>>16&0xffff == 0 {
 			chooseLanguage(langs[i].Code)
+		} else if id == 1 { // Enter
+			clickFocused(h)
 		} else if id == 2 {
 			call("DestroyWindow", h)
 		}
@@ -101,7 +101,7 @@ func welProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 	case 0x0014:
 		var r rect
 		call("GetClientRect", h, ptr(&r))
-		fill(wp, r, colPage)
+		pageFill(h, wp, r)
 		paintHeader(wp, r)
 		say := "Choose your language"
 		if view != "en" { // in the PC's own language, with English beside it
@@ -113,11 +113,11 @@ func welProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		var di drawItem
 		call("RtlMoveMemory", ptr(&di), lp, unsafe.Sizeof(di))
 		l := langs[int(di.ID)-idWelcome]
-		back, edge := uint32(colCard), uint32(colEdge)
+		back, edge := colCard, colEdge
 		if di.State&0x11 != 0 { // pressed or focused
 			back, edge = colHover, colAccent
 		}
-		fill(di.Dc, di.R, colPage)
+		pageFill(di.Hwnd, di.Dc, di.R)
 		roundBox(di.Dc, di.R, d(12), back, edge)
 		drawFlag(di.Dc, langFlag[l.Code], d(12), (di.R.B-d(24))/2, d(32), d(24))
 		textIn(di.Dc, l.Native, rect{d(54), 0, di.R.R - d(8), di.R.B}, welFonts[0], colInk, 0)

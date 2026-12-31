@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
@@ -22,14 +23,14 @@ var procs = map[string]*syscall.LazyProc{}
 func init() {
 	for dll, names := range map[*syscall.LazyDLL][]string{
 		user32: {"RegisterClassExW", "CreateWindowExW", "DefWindowProcW", "GetMessageW", "TranslateMessage", "DispatchMessageW", "PostMessageW", "SendMessageW",
-			"PostQuitMessage", "DestroyWindow", "ShowWindow", "SetWindowPos", "InvalidateRect", "BeginPaint", "EndPaint", "GetClientRect", "GetWindowRect", "FillRect", "DrawTextW",
+			"PostQuitMessage", "DestroyWindow", "ShowWindow", "SetWindowPos", "BeginDeferWindowPos", "DeferWindowPos", "EndDeferWindowPos", "InvalidateRect", "BeginPaint", "EndPaint", "GetClientRect", "GetWindowRect", "FillRect", "DrawTextW",
 			"GetDC", "ReleaseDC", "GetCursorPos", "GetCursorInfo", "LoadCursorW", "LoadIconW", "LoadImageW", "DrawIconEx", "GetAsyncKeyState", "GetSystemMetrics", "GetDoubleClickTime", "SetTimer", "KillTimer",
 			"OpenClipboard", "CloseClipboard", "EmptyClipboard", "GetClipboardData", "SetClipboardData", "EnumClipboardFormats", "GetClipboardSequenceNumber", "RegisterClipboardFormatW",
 			"SendInput", "RegisterHotKey", "MonitorFromPoint", "GetMonitorInfoW", "WindowFromPoint", "GetWindowThreadProcessId", "GetForegroundWindow", "GetClassNameW",
 			"SetWindowTextW", "EnableWindow", "IsDialogMessageW", "FindWindowW", "SetForegroundWindow", "SetFocus", "CreatePopupMenu", "AppendMenuW", "TrackPopupMenu", "DestroyMenu",
-			"MessageBoxW", "AdjustWindowRectEx", "SetProcessDpiAwarenessContext", "RegisterWindowMessageW", "IsWindowVisible", "SetMenuItemInfoW", "GetIconInfo", "SetCursor", "GetDlgItem", "ScreenToClient"},
-		gdi32:    {"CreateFontW", "AddFontMemResourceEx", "CreateSolidBrush", "DeleteObject", "SelectObject", "SetTextColor", "SetBkMode", "SetBkColor", "CreateCompatibleDC", "CreateCompatibleBitmap", "BitBlt", "DeleteDC", "SetLayout", "CreateDIBSection", "RoundRect", "CreatePen", "GetObjectW", "GetBitmapBits", "GetStockObject", "SaveDC", "RestoreDC", "SelectClipRgn"},
-		kernel32: {"GetModuleHandleW", "GetUserDefaultUILanguage", "GetLocaleInfoEx", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalSize", "GlobalFree", "CreateMutexW", "GetCurrentProcessId", "QueryFullProcessImageNameW", "RtlMoveMemory", "GlobalMemoryStatusEx", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"},
+			"MessageBoxW", "AdjustWindowRectEx", "SetProcessDpiAwarenessContext", "RegisterWindowMessageW", "IsWindowVisible", "SetMenuItemInfoW", "GetMenuItemCount", "SetMenuInfo", "GetIconInfo", "SetCursor", "GetWindowLongW", "GetDlgItem", "ScreenToClient", "RedrawWindow", "GetFocus", "GetParent", "GetAncestor", "ClientToScreen", "SetCapture", "ReleaseCapture", "GetWindowTextW", "MoveWindow"},
+		gdi32:    {"CreateFontW", "AddFontMemResourceEx", "CreateSolidBrush", "DeleteObject", "SelectObject", "SetTextColor", "SetBkMode", "SetBkColor", "CreateCompatibleDC", "CreateCompatibleBitmap", "BitBlt", "DeleteDC", "SetLayout", "CreateDIBSection", "RoundRect", "CreatePen", "GetObjectW", "GetBitmapBits", "GetStockObject", "SaveDC", "RestoreDC", "SelectClipRgn", "GetPixel", "GdiFlush", "GetClipBox", "SetPixelV", "IntersectClipRect", "ExcludeClipRect"},
+		kernel32: {"GetModuleHandleW", "GetUserDefaultUILanguage", "GetLocaleInfoEx", "GetDateFormatEx", "GetTimeFormatEx", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "GlobalSize", "GlobalFree", "CreateMutexW", "GetCurrentProcessId", "QueryFullProcessImageNameW", "RtlMoveMemory", "GlobalMemoryStatusEx", "GetTickCount64", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"},
 		shell32:  {"Shell_NotifyIconW", "ShellExecuteW"},
 		advapi32: {"RegSetKeyValueW", "RegDeleteKeyValueW"},
 		comdlg32: {"ChooseColorW"},
@@ -56,14 +57,8 @@ func w(s string) uintptr {
 	if err != nil {
 		p, _ = syscall.UTF16PtrFromString("?")
 	}
-	keep = append(keep, p)
-	if len(keep) > 512 { // strings only need to outlive the call they are passed to
-		keep = append([]*uint16(nil), keep[256:]...)
-	}
-	return uintptr(unsafe.Pointer(p))
+	return ptr(p)
 }
-
-var keep []*uint16 // UI thread only
 
 type point struct{ X, Y int32 }
 type rect struct{ L, T, R, B int32 }
@@ -141,4 +136,15 @@ type chooseColor struct {
 	Template   uintptr
 }
 
-func ptr[T any](v *T) uintptr { return uintptr(unsafe.Pointer(v)) }
+// held keeps what was last given to Windows. Windows gets a plain number, which does not stop Go from
+// moving a variable on the stack or freeing it while Windows still uses it; being held here does.
+var (
+	held  [4096]unsafe.Pointer
+	heldN atomic.Uint32
+)
+
+func ptr[T any](v *T) uintptr {
+	p := unsafe.Pointer(v)
+	atomic.StorePointer(&held[heldN.Add(1)%uint32(len(held))], p)
+	return uintptr(p)
+}

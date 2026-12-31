@@ -1,4 +1,4 @@
-//go:build !support
+//go:build nosupport
 
 package main
 

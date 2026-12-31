@@ -18,6 +18,8 @@ Wesh Yani does not collect, store or share personal information. It has no accou
 - huggingface.co, or registry.ollama.ai if that is unavailable, to download the translation model once
 - github.com, only in the version from GitHub, to download the engine and look for new versions. The Microsoft Store version gets both from the Store.
 
+**Supporting the developer.** This is optional. The button in Settings opens the developer's page on creators.sa in your browser. The app sends nothing with it and never sees your payment details; that page is under the privacy policy of Creators.
+
 **Your choices.** You can pause the app from its icon near the clock, turn off automatic translation in Settings, or uninstall it.
 
 **Contact.** Mohammad Saeed Alshehri, through https://github.com/mhmdalshehri/Wesh-Yani/issues. If this policy changes, the new text and date appear on this page.
@@ -39,6 +41,8 @@ Wesh Yani does not collect, store or share personal information. It has no accou
 - open.er-api.com لأسعار العملات اليومية
 - huggingface.co، أو registry.ollama.ai إذا ما اشتغل الأول، لتحميل موديل الترجمة مرة وحدة
 - github.com في نسخة GitHub بس، لتحميل المحرك وفحص التحديثات. نسخة متجر مايكروسوفت تاخذهم من المتجر.
+
+**دعم المطور.** اختياري. الزر في الإعدادات يفتح صفحة المطور في creators.sa بمتصفحك. البرنامج ما يرسل معه شيء، وما يشوف بيانات الدفع أبدًا، وهذيك الصفحة لها سياسة خصوصية من كريترز نفسهم.
 
 **خياراتك.** تقدر توقف البرنامج مؤقتًا من أيقونته جنب الساعة، أو تطفي الترجمة التلقائية من الإعدادات، أو تحذفه.
 

@@ -18,6 +18,7 @@ const (
 var (
 	termWnd   uintptr
 	termTick  uintptr
+	termYes   bool
 	termGo    uintptr
 	termCard  rect
 	termFonts []uintptr
@@ -49,6 +50,8 @@ func showTerms() {
 		ex |= 0x00400000
 	}
 	termWnd = call("CreateWindowExW", ex, w("WeshYaniTerms"), w(name()), style, 0, 0, 100, 100, 0, 0, inst, 0)
+	frameLook(termWnd)
+	termYes = false
 	f, fb := font(11, setDPI, false), font(13, setDPI, true)
 	termFonts = []uintptr{f, fb}
 	dc := call("GetDC", termWnd)
@@ -68,7 +71,7 @@ func showTerms() {
 	x, inner, y := d(38), d(W-76), d(86)
 	put := func(s string, f uintptr, left, gap int32) {
 		if rtlUI() {
-			s += "\u200f" // keeps the full stop at the left end
+			s = rtlText(s)
 		}
 		h := high(s, f, inner-left)
 		add(0, "STATIC", s, 0x80, x+left, y, inner-left, h, f) // no prefix
@@ -81,10 +84,10 @@ func showTerms() {
 	}
 	termCard = rect{d(20), d(72), d(W - 20), y + d(9)}
 	y = termCard.B + d(12)
-	termTick = add(idTick, "BUTTON", tr("قرأت هذا وأوافق عليه", "I have read this and I agree"), 0x00010003, d(24), y, d(W-48), d(28), f)
+	termTick = add(idTick, "BUTTON", tr("قرأت هذا وأوافق عليه", "I have read this and I agree"), 0x0001000B, d(24), y, d(W-48), d(28), f)
 	y += d(40)
 	// the way forward sits at the end of the row, in either reading direction
-	add(idPrev, "BUTTON", tr("رجوع", "Back"), 0x00010000, d(20), y, d(110), d(36), f)
+	add(idPrev, "BUTTON", tr("رجوع", "Back"), 0x0001000B, d(20), y, d(110), d(36), f)
 	termGo = add(idGo, "BUTTON", tr("متابعة", "Continue"), 0x0801000B, d(W-20-180), y, d(180), d(36), f) // disabled until ticked
 	call("ReleaseDC", termWnd, dc)
 
@@ -100,8 +103,6 @@ func showTerms() {
 	call("SetFocus", termTick)
 }
 
-func ticked() bool { return call("SendMessageW", termTick, 0xF0, 0, 0) == 1 }
-
 func agree() {
 	c := cfg
 	c.Agreed, c.Seen = termsVersion, newsFor
@@ -111,7 +112,8 @@ func agree() {
 	}
 	cfg, needWelcome = c, false
 	updateTray()
-	showSettings() // first, so there is no gap between the two windows
+	page = pageGeneral // where the download is
+	showSettings()     // first, so there is no gap between the two windows
 	call("DestroyWindow", termWnd)
 }
 
@@ -119,19 +121,23 @@ func termProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 	d := func(v int32) int32 { return v * setDPI / 96 }
 	switch m {
 	case 0x0111:
-		if wp>>16&0xffff != 0 {
+		if code := wp >> 16 & 0xffff; code != 0 && code != 5 { // pressed, or pressed twice quickly
 			return 0
 		}
 		switch wp & 0xffff {
 		case idTick:
+			termYes = !termYes
+			call("InvalidateRect", termTick, 0, 0)
 			on := uintptr(0)
-			if ticked() {
+			if termYes {
 				on = 1
 			}
 			call("EnableWindow", termGo, on)
 			call("InvalidateRect", termGo, 0, 1)
 		case idGo:
-			if ticked() {
+			if f := call("GetFocus"); lp == 0 && f != 0 && f == call("GetDlgItem", h, idPrev) { // Enter on "Back"
+				clickFocused(h)
+			} else if termYes {
 				agree()
 			}
 		case idPrev:
@@ -146,38 +152,24 @@ func termProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		var r rect
 		call("GetClientRect", h, ptr(&r))
 		defer unmirror(wp)()
-		fill(wp, r, colPage)
+		pageFill(h, wp, r)
 		paintHeader(wp, r)
 		roundBox(wp, termCard, d(14), colCard, colEdge) // same margins on both sides, so no mirroring needed
 		return 1
-	case 0x0138: // the notice on its white card, the check box on the page
-		back := uint32(colCard)
-		if lp == termTick {
-			back = colPage
-		}
-		call("SetTextColor", wp, colInk)
-		call("SetBkColor", wp, uintptr(back))
-		if lp == termTick {
-			return pageBrush()
-		}
-		return call("GetStockObject", 0)
+	case 0x0138:
+		call("SetTextColor", wp, uintptr(colInk))
+		call("SetBkColor", wp, uintptr(colCard))
+		return brushFor(colCard)
 	case 0x002B:
-		var di drawItem
-		call("RtlMoveMemory", ptr(&di), lp, unsafe.Sizeof(di))
-		defer unmirror(di.Dc)()
-		fill(di.Dc, di.R, colPage)
-		back, ink := uint32(colAccent), uint32(0xFFFFFF)
-		if di.State&4 != 0 { // disabled
-			back, ink = colOff, colInk
-		} else if di.State&1 != 0 { // pressed
-			back = 0x64801A
+		di := readDrawItem(lp)
+		switch di.ID {
+		case idTick:
+			drawTick(&di)
+		case idPrev:
+			flatButton(&di, tr("رجوع", "Back"), termFonts[0], colPage)
+		default:
+			mainButton(&di, tr("متابعة", "Continue"), termFonts[0], colPage)
 		}
-		roundBox(di.Dc, di.R, d(10), back, back)
-		fl := uintptr(1)
-		if rtlUI() {
-			fl |= 0x20000
-		}
-		textIn(di.Dc, tr("متابعة", "Continue"), di.R, termFonts[0], ink, fl)
 		return 1
 	case 0x0002:
 		termWnd = 0
@@ -192,11 +184,28 @@ func termProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 	return call("DefWindowProcW", h, uintptr(m), wp, lp)
 }
 
-var pageBrushH uintptr
-
-func pageBrush() uintptr {
-	if pageBrushH == 0 {
-		pageBrushH = call("CreateSolidBrush", colPage)
-	}
-	return pageBrushH
+// drawTick draws the box to tick, with its words.
+func drawTick(di *drawItem) {
+	d := func(v int32) int32 { return v * setDPI / 96 }
+	buffered(di.Dc, di.R, func(dc uintptr) {
+		pageFill(di.Hwnd, dc, di.R)
+		s := d(18)
+		top := (di.R.B - s) / 2
+		box, text, fl := rect{0, top, s, top + s}, rect{s + d(8), 0, di.R.R, di.R.B}, uintptr(0)
+		if rtlUI() {
+			box, text, fl = rect{di.R.R - s, top, di.R.R, top + s}, rect{0, 0, di.R.R - s - d(8), di.R.B}, 0x20002
+		}
+		back, edge := colField, colFieldEdge
+		if termYes {
+			back, edge = colAccent, colAccent
+		}
+		if tabbed(di) {
+			edge = colInk
+		}
+		roundBox(dc, box, d(8), back, edge)
+		if termYes {
+			drawIcon(dc, "tick", box.L+d(1), box.T+d(1), s-2*d(1), 0xFFFFFF)
+		}
+		textIn(dc, tr("قرأت هذا وأوافق عليه", "I have read this and I agree"), text, termFonts[0], colInk, fl)
+	})
 }
