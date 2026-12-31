@@ -41,20 +41,23 @@ func sameModel(installed, model string) bool {
 var local = &http.Client{Transport: &http.Transport{Proxy: nil}}
 
 type Config struct {
-	Target   string `json:"target"`
-	Currency string `json:"currency"`
-	Quality  string `json:"quality"` // small, big
-	Auto     bool   `json:"auto"`    // pop up on highlight; off = shortcut only
-	Startup  bool   `json:"startup"`
-	FontSize int    `json:"font_size"` // points
-	Back     uint32 `json:"back"`      // Windows colours, 0x00BBGGRR
-	Text     uint32 `json:"text"`
-	Agreed   int    `json:"agreed"` // the termsVersion the user agreed to
-	Seen     string `json:"seen"`   // the newsFor whose page was shown
+	Target      string `json:"target"`
+	Currency    string `json:"currency"`
+	Quality     string `json:"quality"` // small, big
+	Auto        bool   `json:"auto"`    // pop up on highlight; off = shortcut only
+	Startup     bool   `json:"startup"`
+	FontSize    int    `json:"font_size"` // points
+	Back        uint32 `json:"back"`      // Windows colours, 0x00BBGGRR
+	Text        uint32 `json:"text"`
+	Agreed      int    `json:"agreed"`  // the termsVersion the user agreed to
+	Seen        string `json:"seen"`    // the newsFor whose page was shown
+	Look        string `json:"look"`    // auto, light, dark, sunrise, sunset
+	History     bool   `json:"history"` // keep translations on this PC
+	HistoryDays int    `json:"history_days"`
 }
 
 func defaultConfig() Config {
-	return Config{Target: "ar", Currency: "SAR", Quality: "small", Auto: true, FontSize: 13, Back: 0x2E211B, Text: 0xFFFFFF}
+	return Config{Target: "ar", Currency: "SAR", Quality: "small", Auto: true, FontSize: 13, Back: 0x2E211B, Text: 0xFFFFFF, Look: "auto", HistoryDays: 30}
 }
 
 func dataDir() string {
@@ -81,6 +84,12 @@ func loadConfig() (c Config, first bool) {
 	}
 	if _, ok := map[string]bool{"small": true, "big": true, "auto": true}[c.Quality]; !ok {
 		c.Quality = "small"
+	}
+	if !slices.Contains([]string{"auto", "light", "dark", "sunrise", "sunset"}, c.Look) {
+		c.Look = "auto"
+	}
+	if !slices.Contains(historyDays, c.HistoryDays) {
+		c.HistoryDays = 30
 	}
 	return c, false
 }
@@ -125,10 +134,10 @@ var errNoModel = errors.New("model missing")
 
 func translate(ctx context.Context, model string, src, dst Lang, text string, partial func(string)) (string, error) {
 	name := installedName(model)
-	if name == "" { // the chosen version is not downloaded: use the other one when it can do the job
+	if name == "" { // the chosen version is not downloaded: use the other one if it is there
 		if model == modelSmall {
 			name = installedName(modelBig)
-		} else if !needsBig(src.Code) && !needsBig(dst.Code) {
+		} else {
 			name = installedName(modelSmall)
 		}
 	}
@@ -141,8 +150,8 @@ func translate(ctx context.Context, model string, src, dst Lang, text string, pa
 		"prompt":     "<start_of_turn>user\n" + buildPrompt(src, dst, cleanText(text)) + "<end_of_turn>\n<start_of_turn>model\n",
 		"raw":        true,
 		"stream":     true,
-		"keep_alive": "5m",
-		"options":    map[string]any{"temperature": 0, "num_ctx": 4096, "stop": []string{"<end_of_turn>"}},
+		"keep_alive": stayAwake(model),
+		"options":    map[string]any{"temperature": 0, "num_ctx": contextSize, "stop": []string{"<end_of_turn>"}},
 	})
 	req, err := http.NewRequestWithContext(ctx, "POST", ollamaURL+"/api/generate", bytes.NewReader(body))
 	if err != nil {
@@ -538,7 +547,8 @@ func newVersion(ctx context.Context, repo, cur string) (string, error) {
 	if err := getJSON(ctx, http.DefaultClient, updateAPI+repo+"/releases/latest", &r); err != nil {
 		return "", err
 	}
-	if tag := strings.TrimPrefix(r.Tag, "v"); versionNewer(tag, cur) {
+	// a tag without its dot, such as 11 for 1.1, is a slip and not version eleven
+	if tag := strings.TrimPrefix(r.Tag, "v"); strings.Contains(tag, ".") && versionNewer(tag, cur) {
 		return tag, nil
 	}
 	return "", nil
@@ -559,6 +569,65 @@ func versionNewer(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// ---- waking the model early, so the first translation is as quick as the rest ----
+
+const contextSize = 4096 // the same when waking and when translating, or the engine would load the model twice
+
+var vram, ramSize uint64 // of this PC, 0 when unknown
+
+// roomFor says whether this PC can hold the model for a while without starving other programs.
+func roomFor(model string) bool {
+	card, ram := uint64(4<<30), uint64(7<<30)
+	if model == modelBig {
+		card, ram = 11<<30, 15<<30
+	}
+	return vram >= card && !cpuOnly || ramSize >= ram || ramSize == 0
+}
+
+// stayAwake is how long the engine keeps the model in memory after its last use.
+func stayAwake(model string) string {
+	if roomFor(model) {
+		return "30m"
+	}
+	return "5m"
+}
+
+// wakeDelay leaves a PC that has just been switched on alone for its first minute or so.
+func wakeDelay(sinceBoot time.Duration) time.Duration {
+	if sinceBoot < 3*time.Minute {
+		return time.Minute
+	}
+	return 2 * time.Second
+}
+
+// loadModel asks the engine to load the model, or with keep "0" to let go of it, without translating anything.
+func loadModel(ctx context.Context, model, keep string) error {
+	name := installedName(model)
+	if name == "" {
+		return errNoModel
+	}
+	ask := map[string]any{"model": name, "stream": false, "options": map[string]any{"num_ctx": contextSize}, "keep_alive": keep}
+	if keep == "0" {
+		ask["keep_alive"] = 0
+	}
+	body, _ := json.Marshal(ask)
+	req, err := http.NewRequestWithContext(ctx, "POST", ollamaURL+"/api/generate", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := local.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	io.Copy(io.Discard, res.Body)
+	if res.StatusCode != 200 {
+		return fmt.Errorf("engine answered %s", res.Status)
+	}
+	return nil
 }
 
 func deleteModel(model string) {

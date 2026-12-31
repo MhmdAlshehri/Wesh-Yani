@@ -2,8 +2,6 @@ package main
 
 import (
 	"strings"
-	"syscall"
-	"unsafe"
 )
 
 // The copy button in the corner of the popup.
@@ -49,15 +47,15 @@ func buttonSize(dc uintptr, dpi int32) (int32, int32) {
 }
 
 func drawCopyButton(dc uintptr, dpi int32) {
-	edge := mix(cfg.Text, cfg.Back)
-	ink := cfg.Text
+	back, ink := popColours(cfg)
+	edge := mix(ink, back)
 	if popCopied {
-		edge = moneyColor(popStyle{0, cfg.Back, cfg.Text})
+		edge = moneyColor(popStyle{0, back, ink})
 		ink = edge
 	}
 	f := buttonFont(dpi)
 	defer call("DeleteObject", f)
-	roundBox(dc, popBtn, 8*dpi/96, cfg.Back, edge)
+	roundBox(dc, popBtn, 8*dpi/96, back, edge)
 	fl := uintptr(1)
 	if popRTL {
 		fl |= 0x20000
@@ -76,13 +74,8 @@ func inPopup(p point) bool {
 }
 
 func copyResult() {
-	u, err := syscall.UTF16FromString(strings.NewReplacer("\x00", "", "\r\n", "\r\n", "\n", "\r\n").Replace(copyText()))
-	if err != nil || len(u) < 2 || !openClip() {
-		return
+	if setClipText(copyText()) {
+		popCopied = true
+		call("InvalidateRect", popWnd, 0, 0)
 	}
-	call("EmptyClipboard")
-	putClip(13, unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), len(u)*2))
-	call("CloseClipboard")
-	popCopied = true
-	call("InvalidateRect", popWnd, 0, 0)
 }

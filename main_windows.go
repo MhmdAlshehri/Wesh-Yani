@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ const (
 	cmdExit    = 3
 	cmdUpdate  = 4
 	cmdReport  = 5
+	cmdHistory = 6
 	cmdLang    = 100
 	cmdCur     = 200
 	colorMoney = 0x8CD98C // soft green, BGR
@@ -38,7 +40,6 @@ var (
 	mainWnd, popWnd uintptr
 	inst            uintptr
 	cfg             Config
-	vram, ramSize   uint64
 	gpuName         string
 	updateTo        string // newer version waiting, if any
 	paused          bool
@@ -130,6 +131,14 @@ func main() {
 			"Close the normal app first: right-click its icon near the clock, then Exit. Then open the test version again."), name(), 0x40)
 		return
 	}
+	log := filepath.Join(dataDir(), "crash.txt") // if the app ever breaks down: where, for a report. It stays on this PC.
+	if st, err := os.Stat(log); err == nil && st.Size() > 0 {
+		os.Rename(log, filepath.Join(dataDir(), "crash-last.txt"))
+	}
+	if f, err := os.Create(log); err == nil {
+		debug.SetCrashOutput(f, debug.CrashOptions{})
+		f.Close()
+	}
 	call("InitCommonControls")
 	inst = call("GetModuleHandleW", 0)
 	fmtNoHistory = uint32(call("RegisterClipboardFormatW", w("ExcludeClipboardContentFromMonitorProcessing")))
@@ -143,6 +152,7 @@ func main() {
 	}
 	makeJob()
 	loadRiyalFont()
+	loadPlex()
 	if !cpuOnly {
 		vram, gpuName = detectGPU()
 	}
@@ -157,6 +167,8 @@ func main() {
 	if !slices.ContainsFunc(currencies, func(c struct{ Code, Ar, En string }) bool { return c.Code == cfg.Currency }) {
 		cfg.Currency = "SAR"
 	}
+	setLook(cfg.Look)
+	loadHistory(cfg.HistoryDays)
 	if cfg.Startup && !storeBuild && !diag { // the file may have been moved since
 		setStartup(true)
 	}
@@ -167,7 +179,8 @@ func main() {
 	register("WeshYaniWelcome", welProc, 0)
 	register("WeshYaniTerms", termProc, 0)
 	register("WeshYaniAbout", aboutProc, 0)
-	register("WeshYaniSupport", supportProc, 0)
+	register("WeshYaniList", listProc, 0x20000)
+	register("WeshYaniHistory", histProc, 0)
 	register("WeshYaniNews", newsProc, 0)
 	mainWnd = call("CreateWindowExW", 0, w(appName+"Main"), w(appName), 0, 0, 0, 0, 0, 0, 0, inst, 0)
 	popWnd = call("CreateWindowExW", 0x08000088, w("WeshYaniPopup"), 0, 0x80000000, 0, 0, 10, 10, 0, 0, inst, 0)
@@ -175,6 +188,8 @@ func main() {
 	if has("DwmSetWindowAttribute") {
 		call("DwmSetWindowAttribute", popWnd, 33, ptr(&round), 4)
 	}
+	border := uint32(0)
+	popFrame = !has("DwmSetWindowAttribute") || call("DwmSetWindowAttribute", popWnd, 34, ptr(&border), 4) != 0
 	addTray()
 	hotkeyOK := call("RegisterHotKey", mainWnd, hotkeyID, 0x4003, 'T') != 0 // Ctrl+Alt+T
 	call("SetTimer", mainWnd, timerPoll, 15, 0)
@@ -190,6 +205,11 @@ func main() {
 				}
 			}
 			time.Sleep(time.Hour)
+			ui(func() {
+				if pruneHistory(cfg.HistoryDays, time.Now()) {
+					layHistory()
+				}
+			})
 		}
 	}()
 	baseQuality = cfg.Quality
@@ -208,20 +228,38 @@ func main() {
 		_, ok := engineState(m)
 		ui(func() {
 			if !ok && !needWelcome {
-				if newsWnd != 0 { // one window at a time
+				page = pageGeneral // the download is there
+				if newsWnd != 0 {  // one window at a time
 					settingsAfterNews = true
 				} else {
 					showSettings()
 				}
 			}
 		})
+		if ok {
+			time.Sleep(wakeDelay(time.Duration(call("GetTickCount64")) * time.Millisecond))
+			ui(wake)
+		}
 	}()
 	if !hotkeyOK {
 		hotkeyTaken = true
 	}
 
 	var m msg
-	for int32(call("GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
+	for {
+		got := int32(call("GetMessageW", ptr(&m), 0, 0, 0))
+		if got == 0 { // WM_QUIT
+			break
+		}
+		if got < 0 { // an error is no reason to close
+			continue
+		}
+		switch m.Message {
+		case 0x0100: // WM_KEYDOWN
+			byKeys = true
+		case 0x0201: // WM_LBUTTONDOWN
+			byKeys = false
+		}
 		if welWnd != 0 && call("IsDialogMessageW", welWnd, ptr(&m)) != 0 {
 			continue
 		}
@@ -229,9 +267,6 @@ func main() {
 			continue
 		}
 		if newsWnd != 0 && call("IsDialogMessageW", newsWnd, ptr(&m)) != 0 {
-			continue
-		}
-		if supWnd != 0 && call("IsDialogMessageW", supWnd, ptr(&m)) != 0 {
 			continue
 		}
 		if aboutWnd != 0 && call("IsDialogMessageW", aboutWnd, ptr(&m)) != 0 {
@@ -267,6 +302,12 @@ func mainProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			}
 			return 0
 		}
+	case 0x002C: // WM_MEASUREITEM
+		measureMenu(lp)
+		return 1
+	case 0x002B: // WM_DRAWITEM
+		drawMenu(lp)
+		return 1
 	case 0x0113: // WM_TIMER
 		if !needWelcome {
 			pollMouse()
@@ -289,6 +330,13 @@ func mainProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			trayMenu()
 		}
 		return 0
+	}
+	if m == 0x001A { // WM_SETTINGCHANGE: Windows itself may have gone dark or light
+		if setWnd != 0 {
+			relook(draft.Look)
+		} else {
+			relook(cfg.Look)
+		}
 	}
 	if m == taskbarCreated && m != 0 {
 		addTray()
@@ -493,15 +541,11 @@ func handleText(text string, area rect, asked bool) {
 			}
 			popNote = tr("ما فيه شيء يحتاج ترجمة", "Nothing to translate here")
 		}
+		remember("", cfg.Target, text, moneyText(popMoney))
 		showPopup()
 		return
 	}
 	mod := model()
-	if mod == modelSmall && (needsBig(src) || needsBig(cfg.Target)) {
-		popNote = tr("الهندي والأردو يحتاجون النسخة الأفضل، مجانية من الإعدادات", "Hindi and Urdu need the better version, free in Settings")
-		showPopup()
-		return
-	}
 	if utf8.RuneCountInString(text) > maxChars {
 		text = string([]rune(text)[:maxChars])
 		popNote = tr("النص طويل، ترجمت أول 2000 حرف", "Long text: only the first 2,000 characters are translated")
@@ -509,6 +553,7 @@ func handleText(text string, area rect, asked bool) {
 	key := mod + cfg.Target + "\x00" + text
 	if t, ok := cache[key]; ok {
 		popMain = t
+		remember(src, cfg.Target, text, t)
 		showPopup()
 		return
 	}
@@ -559,6 +604,7 @@ func handleText(text string, area rect, asked bool) {
 				return
 			case err == nil:
 				popMain = out
+				remember(src, dst.Code, text, out)
 				if report != "" {
 					popNote = report
 				}
@@ -588,14 +634,6 @@ func dpiAt(p point) int32 {
 		}
 	}
 	return 96
-}
-
-func font(pt, dpi int32, bold bool) uintptr {
-	weight := uintptr(400)
-	if bold {
-		weight = 600
-	}
-	return call("CreateFontW", uintptr(-pt*dpi/72), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, w("Segoe UI"))
 }
 
 type popStyle struct {
@@ -633,7 +671,7 @@ func drawCard(dc uintptr, st popStyle, dpi, width int32, main string, money []mo
 		call("SelectObject", dc, old)
 		call("DeleteObject", f)
 	}
-	put(main, font(st.font, dpi, false), st.fg)
+	put(main, popupFont(main, st.font, dpi), st.fg)
 	for _, m := range money {
 		if y > pad {
 			y += 6 * dpi / 96
@@ -642,7 +680,7 @@ func drawCard(dc uintptr, st popStyle, dpi, width int32, main string, money []mo
 		used = max(used, mw)
 		y += mh
 	}
-	put(note, font(max(9, st.font-3), dpi, false), mix(st.fg, st.back))
+	put(note, popupFont(note, max(9, st.font-3), dpi), mix(st.fg, st.back))
 	return used + 2*pad + 2, y + pad
 }
 
@@ -664,6 +702,7 @@ func mix(a, b uint32) uint32 {
 }
 
 var popFont int32
+var popFrame bool // the popup draws its own thin border
 
 func showPopup() {
 	p := point{popAnchor.L, popAnchor.T}
@@ -734,26 +773,28 @@ func popProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		dc := call("BeginPaint", h, ptr(&ps))
 		var r rect
 		call("GetClientRect", h, ptr(&r))
-		mem := call("CreateCompatibleDC", dc)
-		bmp := call("CreateCompatibleBitmap", dc, uintptr(r.R), uintptr(r.B))
-		old := call("SelectObject", mem, bmp)
-		br := call("CreateSolidBrush", uintptr(cfg.Back))
-		call("FillRect", mem, ptr(&r), br)
-		call("DeleteObject", br)
+		c := newCanvas(dc, r.R, r.B)
+		mem := c.dc
+		back, ink := popColours(cfg)
+		edge := blend(back, ink, 0.28)
+		if popFrame {
+			fill(mem, r, edge)
+			fill(mem, rect{1, 1, r.R - 1, r.B - 1}, back)
+		} else { // Windows 11 draws it, along the round corners
+			call("DwmSetWindowAttribute", h, 34, ptr(&edge), 4)
+			fill(mem, r, back)
+		}
 		dpi := dpiAt(point{popAnchor.L, popAnchor.T})
 		stripe := rect{0, 0, 3 * dpi / 96, r.B} // a thin green edge on the side reading starts from
 		if popRTL {
 			stripe.L, stripe.R = r.R-stripe.R, r.R
 		}
 		fill(mem, stripe, colAccent)
-		drawCard(mem, popStyle{popFont, cfg.Back, cfg.Text}, dpi, r.R-2*(12*dpi/96), popMain, popMoney, popNote, popRTL, true)
+		drawCard(mem, popStyle{popFont, back, ink}, dpi, r.R-2*(12*dpi/96), popMain, popMoney, popNote, popRTL, true)
 		if popBtn.R > 0 {
 			drawCopyButton(mem, dpi)
 		}
-		call("BitBlt", dc, 0, 0, uintptr(r.R), uintptr(r.B), mem, 0, 0, 0x00CC0020)
-		call("SelectObject", mem, old)
-		call("DeleteObject", bmp)
-		call("DeleteDC", mem)
+		c.show(dc, 0, 0)
 		call("EndPaint", h, ptr(&ps))
 		return 0
 	case 0x0014:
@@ -798,55 +839,53 @@ func delTray()    { call("Shell_NotifyIconW", 2, ptr(trayData())) }
 func trayMenu() {
 	menu := call("CreatePopupMenu")
 	curs := call("CreatePopupMenu")
-	big := model() == modelBig
+	menuRows = nil
+	tick := func(on bool) uintptr {
+		if on {
+			return menuChecked
+		}
+		return 0
+	}
 	for i, l := range langs {
-		if needsBig(l.Code) && !big {
-			continue
-		}
-		f := uintptr(0)
-		if l.Code == cfg.Target {
-			f = 8
-		}
-		call("AppendMenuW", menu, f, uintptr(cmdLang+i), w(l.Native))
-		menuFlag(menu, cmdLang+i, langFlag[l.Code])
+		addMenu(menu, tick(l.Code == cfg.Target), uintptr(cmdLang+i), l.Native, langFlag[l.Code])
 	}
 	for i, c := range currencies {
-		f := uintptr(0)
-		if c.Code == cfg.Currency {
-			f = 8
-		}
-		call("AppendMenuW", curs, f, uintptr(cmdCur+i), w(tr(c.Ar, c.En)))
-		menuFlag(curs, cmdCur+i, curFlag(c.Code))
+		addMenu(curs, tick(c.Code == cfg.Currency), uintptr(cmdCur+i), tr(c.Ar, c.En), curFlag(c.Code))
 	}
-	call("AppendMenuW", menu, 0x800, 0, 0)
+	addMenu(menu, menuLine, 0, "", "")
 	if updateTo != "" {
-		call("AppendMenuW", menu, 0, cmdUpdate, w(tr("فيه نسخة جديدة ", "Get the new version ")+updateTo))
+		addMenu(menu, 0, cmdUpdate, tr("فيه نسخة جديدة ", "Get the new version ")+updateTo, "")
 	}
-	call("AppendMenuW", menu, 0x10, curs, w(tr("العملة", "Currency")))
-	call("AppendMenuW", menu, 0, cmdSet, w(tr("الإعدادات", "Settings")))
-	f := uintptr(0)
-	if paused {
-		f = 8
-	}
-	call("AppendMenuW", menu, f, cmdPause, w(tr("إيقاف مؤقت", "Pause")))
+	addMenu(menu, menuSub, curs, tr("العملة", "Currency"), "")
+	addMenu(menu, 0, cmdSet, tr("الإعدادات", "Settings"), "")
+	addMenu(menu, 0, cmdHistory, tr("السجل", "History"), "")
+	addMenu(menu, tick(paused), cmdPause, tr("إيقاف مؤقت", "Pause"), "")
 	if storeBuild { // the Store asks for a way to report what the model writes
-		call("AppendMenuW", menu, 0, cmdReport, w(tr("الإبلاغ عن ترجمة غير لائقة", "Report an inappropriate translation")))
+		addMenu(menu, 0, cmdReport, tr("الإبلاغ عن ترجمة غير لائقة", "Report an inappropriate translation"), "")
 	}
-	call("AppendMenuW", menu, 0, cmdExit, w(tr("خروج", "Exit")))
+	addMenu(menu, 0, cmdExit, tr("خروج", "Exit"), "")
 	var p point
 	call("GetCursorPos", ptr(&p))
-	call("SetForegroundWindow", mainWnd)
-	c := int(call("TrackPopupMenu", menu, 0x0100|0x0020, uintptr(p.X), uintptr(p.Y), 0, mainWnd, 0))
-	call("DestroyMenu", menu)
+	c := showMenu(menu, p)
 	switch {
 	case c == cmdUpdate:
 		openUpdate()
 	case c == cmdSet:
 		openMain()
+	case c == cmdHistory:
+		if needWelcome {
+			openMain()
+		} else {
+			showPage(pageHistory)
+		}
 	case c == cmdReport:
 		openURL("https://github.com/" + updateRepo + "/issues/new")
 	case c == cmdPause:
-		paused = !paused
+		if paused = !paused; paused { // paused means out of the way: give the memory back too
+			rest()
+		} else {
+			wake()
+		}
 	case c == cmdExit:
 		call("PostQuitMessage", 0)
 	case c >= cmdCur && c < cmdCur+len(currencies):
@@ -865,6 +904,32 @@ func quickSave() {
 		call("DestroyWindow", setWnd)
 		showSettings()
 	}
+}
+
+// wake loads the model in use quietly, ahead of the next translation. rest lets go of it.
+func wake() {
+	m := model()
+	if paused || needWelcome || !roomFor(m) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		if ensureEngine() {
+			loadModel(ctx, m, stayAwake(m))
+		}
+	}()
+}
+
+func rest() {
+	m := model()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if up, has := engineState(m); up && has {
+			loadModel(ctx, m, "0")
+		}
+	}()
 }
 
 // ---- system ----

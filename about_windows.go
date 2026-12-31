@@ -8,7 +8,7 @@ import (
 	"unsafe"
 )
 
-// The About window. It has the same look as the first-run screens, and its addresses can be clicked.
+// The window with the notices and licences, opened from the About page. Its addresses can be clicked.
 
 const (
 	idClose    = 2 // Esc
@@ -23,7 +23,6 @@ var (
 	aboutFonts []uintptr
 	aboutCard  rect
 	aboutLinks []link
-	aboutBlue  = uint32(0xB0621A) // a readable link blue on white
 )
 
 func contacts() (out []link) {
@@ -40,7 +39,7 @@ func contacts() (out []link) {
 func credits() []link {
 	return []link{
 		{"Translation model: TranslateGemma by Google. Gemma is provided under and subject to the Gemma Terms of Use found at", "ai.google.dev/gemma/terms", "https://ai.google.dev/gemma/terms"},
-		{"Engine: Ollama and llama.cpp (MIT licence). Built with Go (BSD licence). Flags: flag-icons (MIT licence). Riyal sign: Saudi Riyal Font by Emran Alhaddad (OFL). Exchange rates:", "exchangerate-api.com", "https://www.exchangerate-api.com"},
+		{"Engine: Ollama and llama.cpp (MIT licence). Built with Go (BSD licence). Flags: flag-icons (MIT licence). Riyal sign: Saudi Riyal Font by Emran Alhaddad (OFL). Arabic font: based on IBM Plex Sans Arabic by IBM (OFL). Exchange rates:", "exchangerate-api.com", "https://www.exchangerate-api.com"},
 	}
 }
 
@@ -56,6 +55,7 @@ func showAbout(parent uintptr) {
 		ex |= 0x00400000
 	}
 	aboutWnd = call("CreateWindowExW", ex, w("WeshYaniAbout"), w(name()+" "+version), style, 0, 0, 100, 100, parent, 0, inst, 0)
+	frameLook(aboutWnd)
 	f, fb, fs := font(10, setDPI, false), font(13, setDPI, true), font(9, setDPI, false)
 	aboutFonts, aboutLinks = []uintptr{f, fb, fs}, nil
 	dc := call("GetDC", aboutWnd)
@@ -69,7 +69,7 @@ func showAbout(parent uintptr) {
 		if rtlUI() && latin {
 			st |= 2 // in a mirrored window this is the left side
 		} else if rtlUI() {
-			s += "\u200f"
+			s = rtlText(s)
 		}
 		u, _ := syscall.UTF16FromString(s)
 		old := call("SelectObject", dc, f)
@@ -107,9 +107,8 @@ func showAbout(parent uintptr) {
 	}
 	aboutCard = rect{d(20), d(72), d(W - 20), y + d(4)}
 	y = aboutCard.B + d(12)
-	ask := strings.TrimSpace(tr("\n\nتبي تشوف نصوص التراخيص كاملة؟", "\n\nShow the full licence texts?"))
-	add(idLicences, "BUTTON", ask, 0x00010000, d(20), y, d(330), d(34), f)
-	add(idClose, "BUTTON", tr("رجوع", "Back"), 0x00010001, d(W-20-140), y, d(140), d(34), f)
+	add(idLicences, "BUTTON", licencesAsk(), 0x0001000B, d(20), y, d(330), d(34), f)
+	add(idClose, "BUTTON", tr("رجوع", "Back"), 0x0001000B, d(W-20-140), y, d(140), d(34), f)
 	call("ReleaseDC", aboutWnd, dc)
 
 	r := rect{0, 0, d(W), y + d(48)}
@@ -134,6 +133,42 @@ func showAbout(parent uintptr) {
 	call("SetForegroundWindow", aboutWnd)
 }
 
+func licencesAsk() string {
+	return strings.TrimSpace(tr("\n\nتبي تشوف نصوص التراخيص كاملة؟", "\n\nShow the full licence texts?"))
+}
+
+// buildAbout fills the About page of Settings.
+func buildAbout() {
+	card(108, 190)
+	image(cardL, 122, 54, 54, func(dc uintptr, at rect) {
+		call("DrawIconEx", dc, uintptr(at.L), uintptr(at.T), appIcon(at.R-at.L), uintptr(at.R-at.L), uintptr(at.B-at.T), 0, 0, 3)
+	})
+	x := pressEnd(idUpdate, tr("فحص التحديثات", "Check for updates"), cardR, 134, 30, 100)
+	words(0, name()+" "+version, 3, &colInk, &colCard, cardL+68, 124, x-8-cardL-68, 26)
+	words(0, tr("برنامج مجاني من محمد سعيد الشهري", "A free app by Mohammad Saeed Alshehri"), 2, &colSoft, &colCard, cardL+68, 152, x-8-cardL-68, 34)
+
+	card(202, 350)
+	words(0, tr("رأيك يهمنا", "Your opinion matters to us"), 1, &colInk, &colCard, cardL, 210, cardR-cardL, 20)
+	words(0, tr("اكتب لنا المزايا اللي تتمناها والمشاكل اللي واجهتك", "Tell us which features you would like and which problems you ran into"), 2, &colSoft, &colCard, cardL, 230, cardR-cardL, 34)
+	link := func(id int, label, show string, y int32) {
+		words(0, label, 0, &colInk, &colCard, cardL, y, 160, 22)
+		wd := wide(show, 0) + 2
+		press(id, show, cardR-wd, y-1, wd, 22)
+	}
+	rule(268)
+	link(idTwitter, "X", "@"+twitter[strings.LastIndex(twitter, "/")+1:], 278)
+	rule(309)
+	link(idGitHub, "GitHub", "github.com/"+updateRepo, 319)
+
+	card(362, 446)
+	words(0, tr("الخصوصية", "Privacy"), 0, &colInk, &colCard, cardL, 373, 130, 22)
+	wordsMid(tr("كل الترجمة تصير على جهازك، والنص ما يطلع منه.", "All translation happens on this PC. Your text never leaves it."), 2, &colSoft, &colCard, cardL+140, 367, cardR-cardL-140, 34)
+	rule(404)
+	x = pressEnd(idLicence, tr("عرض", "Show"), cardR, 410, 30, 70)
+	words(0, tr("التراخيص", "Licences"), 0, &colInk, &colCard, cardL, 415, x-8-cardL, 22)
+	words(0, tr("الترجمة آلية وممكن تغلط.", "Translations are automatic and can be wrong."), 2, &colSoft, &colPage, pageL, 456, pageR-pageL, 34)
+}
+
 func showLicences() {
 	if storeBuild { // Notepad cannot see the private folder of a packaged app
 		openURL("https://github.com/" + updateRepo + "/blob/main/LICENSES.txt")
@@ -153,6 +188,8 @@ func aboutProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			return 0
 		}
 		switch id := int(wp & 0xffff); {
+		case id == 1: // Enter
+			clickFocused(h)
 		case id == idClose:
 			call("DestroyWindow", h)
 		case id == idLicences:
@@ -172,17 +209,24 @@ func aboutProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		var r rect
 		call("GetClientRect", h, ptr(&r))
 		defer unmirror(wp)()
-		fill(wp, r, colPage)
+		pageFill(h, wp, r)
 		paintHeader(wp, r)
 		roundBox(wp, aboutCard, d(14), colCard, colEdge)
 		return 1
 	case 0x0138, 0x0135:
-		call("SetTextColor", wp, colInk)
-		call("SetBkColor", wp, colCard)
-		return call("GetStockObject", 0)
+		call("SetTextColor", wp, uintptr(colInk))
+		call("SetBkColor", wp, uintptr(colCard))
+		return brushFor(colCard)
 	case 0x002B:
-		var di drawItem
-		call("RtlMoveMemory", ptr(&di), lp, unsafe.Sizeof(di))
+		di := readDrawItem(lp)
+		if di.ID == idLicences || di.ID == idClose {
+			label := tr("رجوع", "Back")
+			if di.ID == idLicences {
+				label = licencesAsk()
+			}
+			flatButton(&di, label, aboutFonts[0], colPage)
+			return 1
+		}
 		i := int(di.ID) - idLink
 		if i < 0 || i >= len(aboutLinks) {
 			return 1
@@ -199,14 +243,14 @@ func aboutProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			lw, _ := textWidth(di.Dc, l.label, f, 0)
 			r.L += lw
 		}
-		textIn(di.Dc, l.show, r, f, aboutBlue, 0)
+		textIn(di.Dc, l.show, r, f, colLink, 0)
 		tw, th := textWidth(di.Dc, l.show, f, 0)
 		line := (r.T+r.B+th)/2 - d(2)
 		if di.State&0x10 != 0 { // reached with Tab: a thicker line
 			line--
-			fill(di.Dc, rect{r.L, line + 1, r.L + tw, line + 2}, aboutBlue)
+			fill(di.Dc, rect{r.L, line + 1, r.L + tw, line + 2}, colLink)
 		}
-		fill(di.Dc, rect{r.L, line, r.L + tw, line + 1}, aboutBlue)
+		fill(di.Dc, rect{r.L, line, r.L + tw, line + 1}, colLink)
 		return 1
 	case 0x0002:
 		aboutWnd = 0

@@ -15,7 +15,7 @@ The app looks for new versions in this project's Releases (`updateRepo` in `engi
 
 `go build -tags diag ...` makes a build that writes what happens after each highlight to `Wesh-Yani-log.txt` beside the program, never the text itself.
 
-`go build -tags support ...` makes a build that shows the optional support button in Settings.
+`go build -tags support ...` makes a build that shows the optional support page in Settings.
 
 ## Build on Windows
 

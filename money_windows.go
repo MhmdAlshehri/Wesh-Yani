@@ -66,7 +66,7 @@ func signFont(code string, pt, dpi int32) uintptr {
 		return font(pt, dpi, true)
 	}
 	// its drawing is lower than the digits of the main font, so it is set a little larger
-	return call("CreateFontW", uintptr(-pt*dpi*122/100/72), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, w(riyalFace))
+	return forget(call("CreateFontW", uintptr(-pt*dpi*122/100/72), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, w(riyalFace)))
 }
 
 // drawMoney lays out one conversion from the side reading starts. Each amount keeps its sign on the left

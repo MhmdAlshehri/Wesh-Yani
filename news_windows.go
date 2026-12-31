@@ -9,7 +9,7 @@ import (
 // The page shown once after an update: it asks for opinions and points to the contact links.
 
 // newsFor is the version whose page this is. Someone who has seen it, or who installed that version new, does not get it again.
-const newsFor = "1.1"
+const newsFor = "1.2"
 
 const (
 	idNewsContact = 11
@@ -31,7 +31,8 @@ func newsDue(c Config, first bool) bool {
 func newsText() []string {
 	return []string{
 		fmt.Sprintf(tr("شكرًا إنك حدّثت إلى نسخة %s.", "Thank you for updating to version %s."), newsFor),
-		tr("اكتب لنا المزايا اللي تتمناها والمشاكل اللي واجهتك، عشان نشتغل عليها في تحديث 1.2 والتحديثات اللي بعده.", "Tell us which features you would like and which problems you ran into, so we can work on them in version 1.2 and later updates."),
+		tr("الجديد: إعدادات مرتبة في صفحات، ومظهر فاتح وداكن وشروق وغروب، وسجل لترجماتك تشغّله إذا تبيه.", "What's new: settings arranged in pages, light, dark, sunrise and sunset looks, and a history of your translations that you can turn on if you want it."),
+		tr("اكتب لنا المزايا اللي تتمناها والمشاكل اللي واجهتك، عشان نشتغل عليها في التحديثات الجاية.", "Tell us which features you would like and which problems you ran into, so we can work on them in the next updates."),
 	}
 }
 
@@ -59,6 +60,7 @@ func showNews() {
 		ex |= 0x00400000
 	}
 	newsWnd = call("CreateWindowExW", ex, w("WeshYaniNews"), w(name()), style, 0, 0, 100, 100, 0, 0, inst, 0)
+	frameLook(newsWnd)
 	f, fb := font(11, setDPI, false), font(13, setDPI, true)
 	newsFonts = []uintptr{f, fb}
 	dc := call("GetDC", newsWnd)
@@ -70,7 +72,7 @@ func showNews() {
 	x, inner, y := d(38), d(W-76), d(86)
 	put := func(s string, f uintptr, gap int32) {
 		if rtlUI() {
-			s += "\u200f"
+			s = rtlText(s)
 		}
 		u, _ := syscall.UTF16FromString(s)
 		old := call("SelectObject", dc, f)
@@ -87,7 +89,7 @@ func showNews() {
 	newsCard = rect{d(20), d(72), d(W - 20), y + d(8)}
 	y = newsCard.B + d(12)
 	add(idNewsContact, "BUTTON", tr("طرق التواصل", "Contact us"), 0x0001000B, d(20), y, d(214), d(36), f)
-	no := add(idNewsClose, "BUTTON", tr("إغلاق", "Close"), 0x00010001, d(W-20-214), y, d(214), d(36), f)
+	no := add(idNewsClose, "BUTTON", tr("إغلاق", "Close"), 0x0001000B, d(W-20-214), y, d(214), d(36), f)
 	call("ReleaseDC", newsWnd, dc)
 
 	r := rect{0, 0, d(W), y + d(52)}
@@ -109,9 +111,12 @@ func newsProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 			return 0
 		}
 		switch wp & 0xffff {
+		case 1: // Enter
+			clickFocused(h)
 		case idNewsContact:
+			settingsAfterNews = false
 			call("DestroyWindow", h)
-			showAbout(setWnd)
+			showPage(pageAbout)
 		case idNewsClose:
 			call("DestroyWindow", h)
 		}
@@ -120,18 +125,21 @@ func newsProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		var r rect
 		call("GetClientRect", h, ptr(&r))
 		defer unmirror(wp)()
-		fill(wp, r, colPage)
+		pageFill(h, wp, r)
 		paintHeader(wp, r)
 		roundBox(wp, newsCard, 14*setDPI/96, colCard, colEdge)
 		return 1
 	case 0x0138:
-		call("SetTextColor", wp, colInk)
-		call("SetBkColor", wp, colCard)
-		return call("GetStockObject", 0)
+		call("SetTextColor", wp, uintptr(colInk))
+		call("SetBkColor", wp, uintptr(colCard))
+		return brushFor(colCard)
 	case 0x002B:
-		var di drawItem
-		call("RtlMoveMemory", ptr(&di), lp, unsafe.Sizeof(di))
-		greenButton(&di, tr("طرق التواصل", "Contact us"), newsFonts[0], colPage)
+		di := readDrawItem(lp)
+		if di.ID == idNewsClose {
+			flatButton(&di, tr("إغلاق", "Close"), newsFonts[0], colPage)
+		} else {
+			mainButton(&di, tr("طرق التواصل", "Contact us"), newsFonts[0], colPage)
+		}
 		return 1
 	case 0x0002:
 		newsWnd = 0

@@ -37,7 +37,7 @@ func globalBytes(h uintptr) []byte {
 		return nil
 	}
 	b := make([]byte, n)
-	call("RtlMoveMemory", uintptr(unsafe.Pointer(&b[0])), p, n)
+	call("RtlMoveMemory", ptr(&b[0]), p, n)
 	call("GlobalUnlock", h)
 	return b
 }
@@ -66,7 +66,7 @@ func putClip(f uint32, b []byte) {
 		return
 	}
 	p := call("GlobalLock", h)
-	call("RtlMoveMemory", p, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	call("RtlMoveMemory", p, ptr(&b[0]), uintptr(len(b)))
 	call("GlobalUnlock", h)
 	if call("SetClipboardData", uintptr(f), h) == 0 {
 		call("GlobalFree", h)

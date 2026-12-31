@@ -1,14 +1,16 @@
 # Privacy policy: Wesh Yani (وش يعني؟)
 
-Last updated: 24 December 2026
+Last updated: 31 December 2026
 
 ## English
 
 Wesh Yani does not collect, store or share personal information. It has no accounts, no ads and no tracking.
 
-**The text you highlight.** The app reads it only to translate it. Translation runs on your own PC, and the text is not sent to the developer or to anyone else. To read a highlight, the app copies it for a moment and then puts back what was on your clipboard. Translations are kept in memory only, and are gone when the app closes.
+**The text you highlight.** The app reads it only to translate it. Translation runs on your own PC, and the text is not sent to the developer or to anyone else. To read a highlight, the app copies it for a moment and then puts back what was on your clipboard. Translations are kept in memory only, and are gone when the app closes, unless you turn on the history.
 
-**What stays on your PC.** Your settings (language, currency, colours, size), the last exchange rates and the translation model. You can delete them at any time by removing the app and its data.
+**The history.** It is off until you turn it on in Settings. While it is on, the texts you translate, their translations and the time are saved in one file on your PC, and are never sent anywhere. They are deleted by themselves after 30 days, or after the longer time you choose. You can delete one at a time, and "Clear all" deletes them all at once. Turning the history off stops saving, and keeps what is already there until you clear it or its time ends.
+
+**What stays on your PC.** Your settings (language, currency, colours, size), the last exchange rates and the translation model. If the app ever crashes, a small technical note of where it stopped is kept there too; it is never sent anywhere. You can delete them at any time by removing the app and its data.
 
 **When the app uses the internet.** None of these requests contains your text. Like any website, these services see your IP address:
 
@@ -26,9 +28,11 @@ Wesh Yani does not collect, store or share personal information. It has no accou
 
 «وش يعني؟» ما يجمع معلوماتك الشخصية ولا يخزنها ولا يشاركها. ما فيه حسابات ولا إعلانات ولا تتبع.
 
-**النص اللي تظلله.** البرنامج يقراه عشان يترجمه بس. الترجمة تصير على جهازك، والنص ما ينرسل للمطور ولا لأي أحد. عشان يقرا النص المظلل، ينسخه للحظة ثم يرجّع اللي كان في الحافظة عندك. الترجمات تبقى في الذاكرة المؤقتة بس، وتروح إذا سكّرت البرنامج.
+**النص اللي تظلله.** البرنامج يقراه عشان يترجمه بس. الترجمة تصير على جهازك، والنص ما ينرسل للمطور ولا لأي أحد. عشان يقرا النص المظلل، ينسخه للحظة ثم يرجّع اللي كان في الحافظة عندك. الترجمات تبقى في الذاكرة المؤقتة بس، وتروح إذا سكّرت البرنامج، إلا إذا شغّلت السجل.
 
-**اللي يبقى على جهازك.** إعداداتك (اللغة والعملة والألوان والحجم)، وآخر أسعار العملات، وموديل الترجمة. تقدر تحذفها أي وقت بحذف البرنامج وبياناته.
+**السجل.** طافي لين تشغله من الإعدادات. إذا كان شغال، النصوص اللي تترجمها وترجماتها ووقتها تنحفظ في ملف واحد على جهازك، وما تنرسل لأي مكان. تنحذف لحالها بعد 30 يوم، أو بعد المدة الأطول اللي تختارها. وتقدر تحذف وحدة وحدة، و«مسح الكل» يحذفها كلها على طول. وإذا طفيت السجل يوقف الحفظ، واللي محفوظ يبقى لين تمسحه أو تنتهي مدته.
+
+**اللي يبقى على جهازك.** إعداداتك (اللغة والعملة والألوان والحجم)، وآخر أسعار العملات، وموديل الترجمة. ولو صار وتقفل البرنامج بسبب خلل، ينحفظ معها ملف تقني صغير عن مكان الخلل، وما ينرسل لأي مكان. تقدر تحذفها أي وقت بحذف البرنامج وبياناته.
 
 **متى يستخدم النت.** ولا طلب من هذي فيه نصك. ومثل أي موقع، هذي الخدمات تشوف عنوان الـ IP حقك:
 

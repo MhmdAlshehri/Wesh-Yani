@@ -57,6 +57,9 @@ func TestEveryPair(t *testing.T) {
 func TestEveryLanguage(t *testing.T) {
 	wrong, all, skipped := map[string]int{}, map[string]int{}, 0
 	check := func(l, s string) {
+		if strings.Contains(s, "Mohammad Saeed Alshehri") { // mostly a name
+			return
+		}
 		if words := len(strings.Fields(s)); l != "ja" && l != "zh" && words < 5 || len([]rune(s)) < 12 {
 			return
 		}

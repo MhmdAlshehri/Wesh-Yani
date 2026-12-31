@@ -51,8 +51,7 @@ func langOf(code string) Lang {
 	return langs[0]
 }
 
-func needsBig(code string) bool { return code == "hi" || code == "ur" }
-func isRTL(code string) bool    { return code == "ar" || code == "ur" || code == "fa" }
+func isRTL(code string) bool { return code == "ar" || code == "ur" || code == "fa" }
 
 var stop = map[string]string{
 	"en": "the of and to in is are was you your for with that this it on have be not from by at or an we they he she his her will can what how when all new more get",
